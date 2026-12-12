@@ -307,3 +307,16 @@
     }
   };
 })();
+
+/* Back-to-top: the #top anchor sits on the sticky header on most pages, and a sticky element is already "in view", so the
+   native jump does nothing (and on the reader a #hash is read as a chapter id). Scroll explicitly instead. */
+(function () {
+  'use strict';
+  document.addEventListener('click', function (event) {
+    var link = event.target.closest && event.target.closest('a.back-top');
+    if (!link || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    window.scrollTo({ top: 0, left: 0, behavior: reduce ? 'auto' : 'smooth' });
+  });
+})();
