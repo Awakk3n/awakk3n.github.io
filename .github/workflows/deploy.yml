@@ -1,0 +1,66 @@
+# Publishes the site to GitHub Pages whenever main changes.
+#
+# Order matters: build -> link check -> package check -> only then deploy.
+# If any step fails, the deploy job never starts, and GitHub Pages keeps serving the previous version unchanged.
+#
+# One-time setting: Settings > Pages > Build and deployment > Source = "GitHub Actions". Until that is switched, Pages still publishes
+# main straight from the branch (without these checks), and the deploy job below fails harmlessly.
+name: Build and deploy site
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:            # lets you re-run it by hand from the Actions tab
+
+permissions:
+  contents: read
+
+# One deployment at a time. A newer push waits for the running one instead of cancelling it half-way.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Install the markdown renderer (pinned)
+        run: python -m pip install markdown-it-py==4.3.0
+
+      - name: Build site data from the Markdown sources
+        run: python build_site_data.py
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Link check
+        run: node tests/check-links.js
+
+      - name: Package the site and check the package
+        run: node scripts/package-site.js
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    needs: build                 # skipped automatically if build failed
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write               # to deploy to Pages
+      id-token: write            # to prove the deployment comes from this workflow
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

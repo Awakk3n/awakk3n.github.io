@@ -1,0 +1,43 @@
+/* Copies the site into _site/ and checks that copy before it can be uploaded.
+   Run from the repository root:  node scripts/package-site.js   (exits 1 on any problem; CI deploys only if this passes)
+   What is served is what is in the repository today, minus tooling and extras: .git, .github, node_modules, tests/, EntireWebSite/ and _site itself. The .md sources stay. */
+const fs = require('fs'), path = require('path');
+const root = path.resolve(__dirname, '..'), out = path.join(root, '_site');
+const SKIP = new Set(['.git', '.github', 'node_modules', '_site', 'tests', 'EntireWebSite']);
+const MAX_BYTES = 900 * 1024 * 1024;           // GitHub Pages refuses sites over 1 GB
+
+fs.rmSync(out, { recursive: true, force: true });
+fs.mkdirSync(out);
+for (const name of fs.readdirSync(root)) if (!SKIP.has(name)) fs.cpSync(path.join(root, name), path.join(out, name), { recursive: true });
+
+const problems = [];
+const exists = rel => fs.existsSync(path.join(out, rel));
+const read = rel => fs.readFileSync(path.join(out, rel), 'utf8');
+
+// 1. the files every visit needs
+['index.html', '404.html', 'books.json', 'assets/library-data.js', 'assets/search-index.js', 'assets/app.js', 'assets/site.css'].forEach(f => { if (!exists(f)) problems.push('missing from the site: ' + f); });
+
+// 2. every file the catalogue names is in the package (chapter pages, complete-book parts)
+let books = [];
+try { books = JSON.parse(read('books.json')); } catch (e) { problems.push('books.json is not valid JSON: ' + e.message); }
+books.forEach(b => (b.chapters || []).forEach(c => {
+  [c.contentFile, ...(c.contentParts || [])].forEach(f => { if (!f || !exists(f)) problems.push(c.id + ': missing ' + f); });
+}));
+
+// 3. every local script, stylesheet, icon and image an HTML page asks for is in the package
+for (const page of fs.readdirSync(out).filter(f => f.endsWith('.html'))) {
+  for (const m of read(page).matchAll(/\b(?:src|href)="([^"#?]+)(?:[?#][^"]*)?"/g)) {
+    const ref = m[1];
+    if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|mailto:)/i.test(ref)) continue;                  // external
+    const rel = ref.replace(/^\//, '');
+    if (rel && !exists(rel)) problems.push(page + ': refers to ' + ref + ', which is not in the site');
+  }
+}
+
+// 4. size
+let bytes = 0, files = 0;
+(function walk(d) { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else { bytes += fs.statSync(p).size; files++; } } })(out);
+if (bytes > MAX_BYTES) problems.push('site is ' + Math.round(bytes / 1048576) + ' MB; Pages allows 1 GB (limit used here: 900 MB)');
+
+console.log('packaged ' + files + ' files, ' + (bytes / 1048576).toFixed(1) + ' MB into _site/;', problems.length ? 'PROBLEMS:\n  ' + problems.slice(0, 40).join('\n  ') : 'no problems');
+process.exit(problems.length ? 1 : 0);
