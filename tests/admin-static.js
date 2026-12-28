@@ -65,7 +65,22 @@ const pkg = read('scripts/package-site.js');
 check(/'admin\.html'/.test(pkg), 'the package check insists that admin.html is in the deployed site');
 check(/['"]tests['"]/.test(pkg), 'the package script leaves tests/ (and so the practice fake) out of the deployed site');
 check(/tests\/fake-github\.js/.test(js) && fs.existsSync(path.join(root, 'tests/fake-github.js')), 'practice mode loads the fake from tests/fake-github.js, and only on localhost');
-check(/var LOCAL = \/\^\(localhost\|127\\\.0\\\.0\\\.1\|\\\[::1\\\]\)\$\/\.test\(location\.hostname\);/.test(code) && /if \(LOCAL\) kids\.push/.test(code), 'the practice button exists only when the host is localhost');
+check(/var LOCAL = \/\^\(localhost\|127\\\.0\\\.0\\\.1\|\\\[::1\\\]\)\$\/\.test\(location\.hostname\);/.test(code) && /if \(LOCAL\) \{/.test(code), 'the practice button exists only when the host is localhost');
+
+// ---- the page is built from the site's own parts, and the extra scripts are ours and do nothing risky
+const study = read('study.html'), grab = (t, re) => (re.exec(t) || [''])[0];
+const hdr = t => grab(t, /<header class="topbar"[\s\S]*?<\/header>/).replace(/ aria-current="page"/g, ''), ftr = t => grab(t, /<footer class="site-footer">[\s\S]*?<\/footer>/);
+check(hdr(html).length > 200 && hdr(html) === hdr(study), 'the header is the same as the Study desk page (logo, Admin / Search / Study desk menu, theme switch)');
+check(ftr(html).length > 100 && ftr(html) === ftr(study), 'the footer is the same as the Study desk page');
+check(/<a class="header-utility" href="admin\.html" aria-current="page">Admin<\/a>/.test(html), 'the Admin link in the header is marked as the current page');
+check(/class="page-hero study-hero a-hero"[^>]*><div class="page-hero-inner"><a class="backlink"/.test(html) && /class="section-kicker"/.test(html), 'the top section is the site\'s hero: Back link, small label, big heading, background');
+const scripts = []; html.replace(/<script\s+src="([^"]+)"/g, (m, u) => { scripts.push(u); });
+check(scripts.join() === 'assets/theme-init.js,assets/particles.js,assets/library-data.js,assets/app.js,assets/import-core.js,assets/preview.js,assets/admin.js', 'the page loads only these scripts, all from this site: ' + scripts.join(', '));
+const stripped = strip(read('assets/preview.js'));
+check(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\s*\(|new Function|DOMParser|createContextualFragment|srcdoc|javascript:/.test(stripped), 'preview.js never builds HTML or runs text: it only creates elements and text nodes');
+check(!/\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon|localStorage|sessionStorage|indexedDB|document\.cookie|\.src\s*=|setAttribute\(\s*['"](?:href|src|srcdoc|style|on)/i.test(stripped), 'preview.js never touches the network or storage and never sets an href, src, style or handler');
+check(!/setAttribute\(\s*['"]style|\.cssText|\bstyle\s*=\s*['"]/.test(code) && !/ style="/.test(html), 'admin.html and admin.js set no inline style attributes (the policy would refuse them)');
+check(!/<img|<iframe|<link[^>]+(?:preconnect|dns-prefetch)/.test(html), 'admin.html loads no images, frames or remote hints');
 
 console.log('\n' + passed + ' passed, ' + failed.length + ' failed' + (failed.length ? ': ' + failed.join('; ') : ''));
 process.exit(failed.length ? 1 : 0);

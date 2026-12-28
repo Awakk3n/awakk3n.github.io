@@ -15,7 +15,7 @@ const exists = rel => fs.existsSync(path.join(out, rel));
 const read = rel => fs.readFileSync(path.join(out, rel), 'utf8');
 
 // 1. the files every visit needs
-['index.html', '404.html', 'admin.html', 'assets/admin.js', 'assets/admin.css', 'assets/import-core.js', 'books.json', 'assets/library-data.js', 'assets/search-index.js', 'assets/app.js', 'assets/site.css'].forEach(f => { if (!exists(f)) problems.push('missing from the site: ' + f); });
+['index.html', '404.html', 'admin.html', 'assets/admin.js', 'assets/admin.css', 'assets/import-core.js', 'assets/preview.js', 'books.json', 'assets/library-data.js', 'assets/search-index.js', 'assets/app.js', 'assets/site.css'].forEach(f => { if (!exists(f)) problems.push('missing from the site: ' + f); });
 
 // 2. every file the catalogue names is in the package (chapter pages, complete-book parts)
 let books = [];

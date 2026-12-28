@@ -120,6 +120,30 @@ step('a whole file kept as one chapter (don\'t split) builds: title from the # h
   assert(/<h2[^>]*>Part A/.test(html) && /<h3[^>]*>Deep/.test(html) && /<h2[^>]*>Part B/.test(html), 'the other headings are sub-headings in the built chapter');
 });
 
+step('rename and reorder published sections, then re-upload the file: both are kept, through the real build', () => {
+  const sections = () => JSON.parse(rd('books.json')).find(b => b.id === topicId).chapters.filter(c => c.kind !== 'full-book' && c.sourceFile === 'guide.md');
+  const first = sections(), a = first[0], z = first[first.length - 1];
+  const plan = I.planImport(state(), { topicId, rename: { [a.id]: 'A better first title' }, reorder: first.map(c => c.id).reverse() });
+  commit(plan); build(); links();
+  const now = sections();
+  assert.deepStrictEqual(now.map(c => c.id), first.map(c => c.id).reverse(), 'the order changed, the ids did not');
+  assert.strictEqual(now.find(c => c.id === a.id).title, 'A better first title');
+  assert(/^# A better first title\n/.test(rd(a.file)), 'the section file has the new heading');
+  const rendered = rd(now.find(c => c.id === a.id).contentFile);
+  assert(!/<h1>A better first title/.test(rendered), 'the title is shown by the page, not repeated in the body');
+  const complete = rd('chapters/b' + topicId + '-00-complete-book.md');
+  assert(complete.indexOf('A better first title') > -1 && complete.indexOf('A better first title') > complete.indexOf(z.title), 'the complete book follows the new order and title');
+  // upload the file again (unchanged apart from its headings): the new title and the site order stay
+  const st = state(), edited = DOC.replace('Done.', 'Done, edited.').replace('## Going deeper', '## Going further').replace('## Getting started', '## Getting started\n\nA new line.');
+  const r = I.splitMarkdown(edited, { level: 2, fileName: 'guide.md', glossary: I.glossarySlugs(st.files['resources/04_glossary.md']) });
+  const topic = st.books.find(b => b.id === topicId), kept = I.rememberedEdits(topic, 'guide.md', r);
+  const plan2 = I.planImport(st, { topicId, sources: [{ name: 'guide.md', level: 2, drafts: kept.drafts, unpublished: r.unpublished, warnings: r.warnings }] });
+  commit(plan2); build(); links();
+  const again = sections();
+  const kept2 = again.map(c => c.id).filter(id => now.some(c => c.id === id)), was2 = now.map(c => c.id).filter(id => again.some(c => c.id === id));
+  assert(again.some(c => c.title === 'A better first title') && kept2.join() === was2.join() && kept2.length >= 2, 'the rename and the order of the sections that were already there survive the re-upload');
+});
+
 step('remove the file: the topic empties, build and link check still pass', () => {
   const plan = I.planImport(state(), { topicId, removeSources: ['guide.md', 'tags.md', 'whole.md'] });
   commit(plan); build(); links();
