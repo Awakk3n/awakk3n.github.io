@@ -31,3 +31,15 @@ window.FIELD_AUDIO_LINKS["book-2-ch-03"] = "https://youtu.be/HLdFIclTBGg";
 window.FIELD_AUDIO_LINKS["book-2-ch-04"] = "https://youtu.be/o0UqwtfFWSU";
 window.FIELD_AUDIO_LINKS["book-2-ch-05"] = "https://youtu.be/b-qczOSCnMM";
 window.FIELD_AUDIO_LINKS["book-2-ch-06"] = "https://youtu.be/qSS9mhbKB64";
+window.FIELD_AUDIO_LINKS["book-3-ch-07"] = "https://youtu.be/aF7iB4RKGtc";
+window.FIELD_AUDIO_LINKS["book-3-ch-05"] = "https://youtu.be/53S_yad64V4";
+window.FIELD_AUDIO_LINKS["book-3-ch-15"] = "https://youtu.be/SVasdI3AMv8";
+window.FIELD_AUDIO_LINKS["book-3-ch-11"] = "https://youtu.be/2Zl4coySjK4";
+window.FIELD_AUDIO_LINKS["book-3-ch-31"] = "https://youtu.be/j5zZYVMJmto";
+window.FIELD_AUDIO_LINKS["book-3-ch-04"] = "https://youtu.be/WFcBsVPgjTo";
+window.FIELD_AUDIO_LINKS["book-3-ch-06"] = "https://youtu.be/sQMWLi7TvzA";
+window.FIELD_AUDIO_LINKS["book-3-ch-03"] = "https://youtu.be/0ZsqLQj8M-k";
+
+
+
+
