@@ -1,0 +1,66 @@
+/* Static checks of the admin page (no browser, no dependencies), run in the deploy workflow before every build.
+   They protect the promises the page makes: no token storage, no third-party code, no forcing, no HTML injection,
+   a security policy in a <meta> tag, and no link to the page from anywhere on the public site.
+   Run:  node tests/admin-static.js      (exits 1 on any failure) */
+const fs = require('fs'), path = require('path');
+const root = path.resolve(__dirname, '..');
+const read = p => fs.readFileSync(path.join(root, p), 'utf8');
+let passed = 0; const failed = [];
+function check(ok, msg) { console.log((ok ? 'PASS ' : 'FAIL ') + msg); if (ok) passed++; else failed.push(msg); }
+
+const html = read('admin.html'), js = read('assets/admin.js'), css = read('assets/admin.css');
+const strip = s => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');          // comments may talk about what the code avoids
+const code = strip(js);
+
+// ---- the security policy
+const meta = /<meta\s+http-equiv="Content-Security-Policy"\s+content="([^"]*)"/.exec(html);
+check(!!meta, 'the page sets its security policy in a <meta http-equiv="Content-Security-Policy"> tag (GitHub Pages cannot send headers)');
+const csp = meta ? meta[1] : '';
+const dir = name => ((csp.split(';').map(x => x.trim()).filter(x => x.indexOf(name + ' ') === 0 || x === name)[0] || '').split(/\s+/).slice(1));
+check(dir('default-src').join() === "'none'", "default-src is 'none'");
+check(dir('script-src').join() === "'self'", "scripts may only come from this site (no inline, no eval, nothing external)");
+check(dir('connect-src').sort().join() === "'self',https://api.github.com", 'the page may only connect to this site and https://api.github.com');
+check(!/unsafe-inline|unsafe-eval|\*|data:(?!.*img)/.test(csp.replace(/img-src[^;]*/, '')), 'the policy has no unsafe-inline, unsafe-eval or wildcard');
+check(html.indexOf('Content-Security-Policy') < html.indexOf('<script'), 'the policy comes before any script in the page');
+check(/<meta name="robots" content="[^"]*noindex/.test(html), 'the page asks search engines not to index it');
+
+// ---- nothing third-party
+const refs = []; html.replace(/\s(?:src|href)="([^"]+)"/g, (m, u) => { refs.push(u); });
+check(refs.length > 0 && refs.every(u => !/^(?:[a-z]+:)?\/\//i.test(u)), 'admin.html loads only its own files: ' + refs.join(', '));
+check((html.match(/<script\b/g) || []).length === (html.match(/<script\s+src="[^"]+"><\/script>/g) || []).length, 'there is no inline <script> in admin.html');
+const hosts = new Set(); [html, js, css].forEach(t => t.replace(/https?:\/\/([A-Za-z0-9.-]+)/g, (m, h) => { hosts.add(h); }));
+const allowed = ['api.github.com', 'github.com', 'youtu.be'];
+check([...hosts].every(h => allowed.indexOf(h) >= 0), 'the only addresses mentioned are ' + allowed.join(', ') + (hosts.size ? ' (found: ' + [...hosts].join(', ') + ')' : ''));
+check(!/@import|url\(\s*['"]?https?:/.test(css), 'the stylesheet imports nothing from outside');
+
+// ---- the token
+check(!/localStorage|sessionStorage|indexedDB|document\.cookie|caches\.|history\.(?:push|replace)State|location\.(?:hash|search)\s*=/.test(code), 'admin.js never writes anything to storage, cookies, history or the address bar (the token lives in a variable)');
+check((code.match(/authorization/g) || []).length === 1 && /if \(token\) headers\.authorization = 'Bearer ' \+ token;/.test(code), 'the token is put in a request header in exactly one place');
+check(/var API = 'https:\/\/api\.github\.com';/.test(code) && !/API\s*=\s*[^;]*(?:location|search|params)/.test(code), 'the API address is fixed: it cannot be changed from the URL');
+check(!/console\.(?:log|info|debug|warn|error)/.test(code), 'nothing is written to the console (so nothing sensitive can end up there)');
+const fetches = code.match(/\bfetch\(/g) || [];
+check(fetches.length === 2, 'fetch is used in exactly two places (GitHub requests, and practice mode\'s same-site seed): ' + fetches.length);
+
+// ---- never forcing, never HTML
+check(!/force\s*:(?!\s*false\b)/.test(code), 'every ref update says force: false; nothing sets force to anything else');
+check(/force: false/.test(code), 'the ref update does set force: false');
+check(!/['"]DELETE['"]|\.\.\.\/refs\/heads/.test(code) && !/'PUT'/.test(code), 'no DELETE or PUT request is ever sent (no branch can be deleted)');
+check(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\s*\(|new Function|setTimeout\(\s*['"`]|srcdoc|javascript:/.test(code), 'text is only ever added with textContent/text nodes: no innerHTML, eval or document.write');
+
+// ---- not linked from the public site
+const pages = fs.readdirSync(root).filter(f => /\.html$/.test(f) && f !== 'admin.html');
+check(pages.length >= 8 && pages.every(f => !/admin/i.test(read(f).replace(/<meta[^>]*>/gi, ''))), 'no public page mentions or links to the admin page (' + pages.length + ' pages checked)');
+const assets = fs.readdirSync(path.join(root, 'assets')).filter(f => /\.js$/.test(f) && !/^admin\.js$/.test(f));
+check(assets.every(f => !/admin\.(html|js)|fake-github/.test(read('assets/' + f))), 'no other script refers to admin.html, admin.js or the practice fake');
+const data = ['books.json', 'build_site_data.py'].filter(f => fs.existsSync(path.join(root, f)));
+check(data.every(f => !/admin\.html/.test(read(f))), 'the catalogue and the builder do not list admin.html as a page (no search index entry, no menu entry)');
+
+// ---- the practice fake stays out of the deployed site
+const pkg = read('scripts/package-site.js');
+check(/'admin\.html'/.test(pkg), 'the package check insists that admin.html is in the deployed site');
+check(/['"]tests['"]/.test(pkg), 'the package script leaves tests/ (and so the practice fake) out of the deployed site');
+check(/tests\/fake-github\.js/.test(js) && fs.existsSync(path.join(root, 'tests/fake-github.js')), 'practice mode loads the fake from tests/fake-github.js, and only on localhost');
+check(/var LOCAL = \/\^\(localhost\|127\\\.0\\\.0\\\.1\|\\\[::1\\\]\)\$\/\.test\(location\.hostname\);/.test(code) && /if \(LOCAL\) kids\.push/.test(code), 'the practice button exists only when the host is localhost');
+
+console.log('\n' + passed + ' passed, ' + failed.length + ' failed' + (failed.length ? ': ' + failed.join('; ') : ''));
+process.exit(failed.length ? 1 : 0);

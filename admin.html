@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <!-- GitHub Pages cannot send HTTP headers, so the security policy is set here. It lets this page load only its own files and talk only to api.github.com.
+       (frame-ancestors cannot be set from a meta tag; the page does not need it: it never changes anything without a click.) -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <meta name="theme-color" content="#080d14">
+  <title>Admin · The Product Field</title>
+  <link rel="icon" href="assets/favicon.png" type="image/png">
+  <link rel="stylesheet" href="assets/site.css">
+  <link rel="stylesheet" href="assets/admin.css">
+  <script src="assets/theme-init.js"></script>
+</head>
+<body class="admin">
+  <a class="skip-link" href="#app">Skip to content</a>
+  <header class="admin-bar">
+    <span class="admin-title">THE PRODUCT FIELD <span class="admin-tag">ADMIN</span></span>
+    <span class="admin-bar-right" id="bar-right"></span>
+  </header>
+  <main id="app" tabindex="-1">
+    <noscript><p class="admin-box admin-box-bad">This page needs JavaScript.</p></noscript>
+  </main>
+  <div class="admin-live" id="live" role="status" aria-live="polite"></div>
+  <script src="assets/import-core.js"></script>
+  <script src="assets/admin.js"></script>
+</body>
+</html>
