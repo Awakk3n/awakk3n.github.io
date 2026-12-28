@@ -479,6 +479,36 @@ def build_search_and_practice_data(books: list[dict], labels: dict[str, str]) ->
     return len(search_items), len(practice_items)
 
 
+def compose_managed_complete_books(books: list[dict]) -> int:
+    """Write the complete-book Markdown of every topic created by the admin page, from that topic's sections.
+
+    The three original books keep their hand-made complete-book files; only topics with "managed": true are touched.
+    The file is a build output: it is rebuilt on every build, so it can never disagree with the sections.
+    """
+    written = 0
+    for book in books:
+        if not book.get("managed"):
+            continue
+        full = next((c for c in book.get("chapters", []) if c.get("kind") == "full-book"), None)
+        if full is None:
+            continue
+        parts = [f"# {book['title']}\n"]
+        for chapter in book["chapters"]:
+            if chapter.get("kind") == "full-book":
+                continue
+            path = (ROOT / chapter["file"]).resolve()
+            if ROOT not in path.parents or not path.is_file():
+                continue  # reported as a missing source by main()
+            text = FRONT_MATTER.sub("", path.read_text(encoding="utf-8-sig"), count=1).strip()
+            parts.append(f'<a id="{chapter["id"]}"></a>\n\n{text}\n')
+        target = (ROOT / full["file"]).resolve()
+        if ROOT not in target.parents:
+            raise SystemExit(f"Complete-book path escapes the repository: {full['file']}")
+        target.write_text("\n".join(parts), encoding="utf-8", newline="\n")
+        written += 1
+    return written
+
+
 def main() -> None:
     if not CHAPTERS.is_dir() or not RESOURCES_DIR.is_dir():
         raise SystemExit("Expected chapters/ and resources/ directories beside build_site_data.py")
@@ -490,6 +520,8 @@ def main() -> None:
     glossary_path = RESOURCES_DIR / "04_glossary.md"
     if glossary_path.is_file():
         labels = extract_glossary_labels(glossary_path.read_text(encoding="utf-8-sig"))
+
+    compose_managed_complete_books(books)
 
     for book in books:
         for chapter in book.get("chapters", []):

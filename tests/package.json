@@ -13,7 +13,9 @@
     "test:behaviour": "node behaviour.js http://localhost:8802",
     "test:narrow": "node narrow.js http://localhost:8802",
     "test:links": "node check-links.js",
-    "test:home": "node home-panel.js http://localhost:8080"
+    "test:home": "node home-panel.js http://localhost:8080",
+    "test:import": "node import-core.test.js",
+    "test:import-e2e": "node import-e2e.js"
   },
   "devDependencies": {
     "axe-core": "^4.10.0",

@@ -3,8 +3,9 @@
    Run:  node home-panel.js http://localhost:8080   (exits 1 on any failure) */
 const { launch, context } = require('./lib');
 const base = process.argv[2] || 'http://localhost:8080';
-const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen'];
 
+let FIRST_FAKE_ID = 4;
 function fakeTopic(id) {
   const n = String(id).padStart(2, '0');
   return { id, slug: 'book-' + id, title: 'Extra topic ' + id, subtitle: 'Tagline ' + id, description: 'Synthetic topic ' + id,
@@ -12,16 +13,22 @@ function fakeTopic(id) {
 }
 
 (async () => {
+  // however many real topics the site has now, the test adds 0, 1 and 2 extra ones in the browser
+  const lib = await (await fetch(base + '/books.json')).json();
+  const visible = lib.filter(b => b.chapters.some(c => c.kind !== 'full-book'));
+  const BASE_TOPICS = visible.length, BASE_CHAPTERS = visible.reduce((n, b) => n + b.chapters.filter(c => c.kind !== 'full-book').length, 0);
+  FIRST_FAKE_ID = lib.reduce((m, b) => Math.max(m, b.id), 0) + 1;
   const browser = await launch(); const fails = [];
   const check = (ok, msg) => { console.log((ok ? 'PASS ' : 'FAIL ') + msg); if (!ok) fails.push(msg); };
 
   for (const extra of [0, 1, 2]) {                     // 3, 4 and 5 topics
-    const topics = 3 + extra, chapters = 85 + extra * 2;
+    const topics = BASE_TOPICS + extra, chapters = BASE_CHAPTERS + extra * 2;
+    const slots = visible.map(b => b.id).concat([0, 1].slice(0, extra).map(i => FIRST_FAKE_ID + i)).map(id => String((id - 1) % 3));
     for (const width of [1440, 1100]) {
       const ctx = await context(browser, { width, height: 900 }); const page = await ctx.newPage();
       const errors = []; page.on('pageerror', e => errors.push(e.message)); page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
       if (extra) await page.route('**/assets/library-data.js', async route => {
-        const res = await route.fetch(); const add = [4, 5].slice(0, extra).map(fakeTopic);
+        const res = await route.fetch(); const add = [0, 1].slice(0, extra).map(i => fakeTopic(FIRST_FAKE_ID + i));
         await route.fulfill({ response: res, body: (await res.text()) + '\nwindow.FIELD_BOOKS.push.apply(window.FIELD_BOOKS,' + JSON.stringify(add) + ');' });
       });
       await page.goto(base + '/index.html', { waitUntil: 'load' }); await page.waitForSelector('.instrument-row'); await page.waitForTimeout(500);
@@ -34,11 +41,11 @@ function fakeTopic(id) {
       });
       const tag = topics + ' topics @' + width + ': ';
       check(d.rows === topics && d.blocks === topics && d.filters === topics + 1, tag + 'one panel row, block and filter per topic');
-      check(d.focus === ['0', '1', '2', '0', '1'].slice(0, topics).join(','), tag + 'glow slots cycle (' + d.focus + ')');
+      check(d.focus === slots.join(','), tag + 'glow slots cycle by topic id (' + d.focus + ')');
       check(d.footer === (WORDS[topics][0].toUpperCase() + WORDS[topics].slice(1)) + ' books · ' + chapters + ' chapters', tag + 'footer "' + d.footer + '"');
       check(d.deck.toLowerCase().startsWith(WORDS[topics] + ' handbooks.') && d.deck.includes(String(chapters).length ? '' : ''), tag + 'hero "' + d.deck.slice(0, 46) + '…"');
       check(d.rail === 'PM / 001—' + String(chapters).padStart(3, '0'), tag + 'rail "' + d.rail + '"');
-      if (topics > 3) {
+      if (topics > 3) {                                  // more than three rows: the panel scrolls
         check(d.scrollH > d.boxH + 1 && d.tabindex === '0', tag + 'panel scrolls and is keyboard-focusable');
         check(d.threeFull && d.peek > 10 && d.peek < d.row4H - 10, tag + 'three rows in full, 4th peeks (' + Math.round(d.peek) + 'px of ' + Math.round(d.row4H) + 'px)');
       } else check(d.scrollH <= d.boxH + 1 && d.tabindex === null, tag + 'no scrolling with three rows');
