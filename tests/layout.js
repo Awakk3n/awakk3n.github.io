@@ -1,6 +1,6 @@
 /* Layout fixes that must stay fixed. Run:  node layout.js http://localhost:8080   (exits 1 on any failure)
    1. On a short page (404, Search before a query, Privacy) the footer sits at the very bottom of the screen, also at 1920x1080.
-   2. Admin: side-by-side cards are the same height; a card's title line has room under its rule; tick boxes have a clear outline
+   2. Admin: one centred column (nothing wider than about 960px, no cards side by side); tick boxes have a clear outline
       (never the dim "switched off" look) and a tick fills them; the NEW badge keeps its own width on a phone; the preview's
       "Show more" button never overlaps text; the plain buttons (Choose files) are not dimmed. */
 const { launch, context } = require('./lib');
@@ -28,15 +28,10 @@ for (let i = 0; i < 200; i++) md += 'Paragraph number ' + i + ' with a few words
       const tag = theme + ' ' + v.n + ' admin: ';
       const ctx = await context(browser, { width: v.w, height: v.h, theme, mobile: v.m }); const page = await ctx.newPage();
       await page.goto(base + '/admin.html?poll=80'); await page.waitForTimeout(500);
-      const cards = async () => page.evaluate(() => [...document.querySelectorAll('.practice-layout')].map(l => { const k = [...l.children].map(c => Math.round(c.getBoundingClientRect().height)); const r = [...l.children].map(c => Math.round(c.getBoundingClientRect().top)); return { h: k, top: r }; }));
-      const sign = await cards();
-      if (v.n === 'desktop') check(sign.length === 1 && sign[0].h[0] === sign[0].h[1] && sign[0].top[0] === sign[0].top[1], tag + 'sign-in: the two side-by-side cards line up (heights ' + sign[0].h.join(' and ') + ')');
       await page.click('#practice'); await page.waitForSelector('#topic');
+      const col = await page.evaluate(() => { const w = document.querySelector('.a-wrap').getBoundingClientRect(); return { width: Math.round(w.width), centred: Math.abs(w.left * 2 + w.width - innerWidth) <= 2, wide: [...document.querySelectorAll('.a-sec > *')].filter(e => e.getBoundingClientRect().width > 1000).length }; });
+      check(col.centred && col.wide === 0 && (v.n === 'phone' || col.width <= 960 + 2 * 66), tag + 'one centred column, about 960px (' + col.width + 'px)');
       const sel = await page.locator('#topic option:not([disabled]):not([value=new])').first().getAttribute('value'); if (sel) await page.selectOption('#topic', sel); await page.waitForTimeout(400);
-      const topic = await cards();
-      if (v.n === 'desktop') check(topic.length >= 1 && topic.every(c => c.h[0] === c.h[1]), tag + 'topic: the two side-by-side cards line up (heights ' + topic[0].h.join(' and ') + ')');
-      const gap = await page.evaluate(() => { const top = document.querySelector('#details-box .practice-card-top').getBoundingClientRect(), f = document.querySelector('#details-box .admin-field').getBoundingClientRect(); return Math.round(f.top - top.bottom); });
-      check(gap >= 12, tag + 'topic details: the first field has room under the line above it (' + gap + 'px)');
       const btn = await page.evaluate(() => { const c = document.querySelector('#choose'); const s = getComputedStyle(c); return { op: s.opacity, bg: s.backgroundColor, color: s.color, disabled: c.disabled }; });
       check(btn.op === '1' && !btn.disabled && btn.bg !== 'rgba(0, 0, 0, 0)', tag + '"Choose files" looks enabled (opacity ' + btn.op + ', filled ' + btn.bg + ')');
       await page.setInputFiles('#file-input', { name: 'notes.md', mimeType: 'text/markdown', buffer: Buffer.from(md) }); await page.waitForSelector('[data-upload]');

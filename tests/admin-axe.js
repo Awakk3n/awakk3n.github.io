@@ -20,6 +20,7 @@ const NOTES = ['# Notes', '', '## Alpha', '', 'Alpha text with a [link](https://
       screens.push(tag + ' ' + label); res.forEach(v => found.push(Object.assign({ screen: tag + ' ' + label }, v)));
     };
     await page.goto(base + '/admin.html?poll=80', { waitUntil: 'load' }); await run('sign-in');
+    await page.fill('#repo', 'not a repo'); await page.fill('#token', 'x'); await page.click('#signin-go'); await page.waitForSelector('#login-error:not([hidden])'); await run('sign-in with a message');
     await page.click('#practice'); await page.waitForSelector('#topic', { timeout: 20000 });
     const managed = await page.locator('#topic option:not([disabled]):not([value=new])').first().getAttribute('value');
     if (managed && managed !== 'new') await page.selectOption('#topic', managed);

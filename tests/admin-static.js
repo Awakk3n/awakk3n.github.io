@@ -50,7 +50,7 @@ check(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\s*\(|new F
 // ---- linked from the public site in exactly two places: first in the header, and in the footer
 const pages = fs.readdirSync(root).filter(f => /\.html$/.test(f) && f !== 'admin.html');
 const HEADER = /<nav class="nav-links" aria-label="Primary"><a class="header-utility" href="admin\.html">Admin<\/a><a class="header-utility[^"]*" href="search\.html"/;
-const FOOTER = '<a href="admin.html">Admin</a></nav>';
+const FOOTER = '<a href="admin.html">Admin</a><a href="#top" class="back-top">';
 check(pages.length >= 8 && pages.every(f => HEADER.test(read(f))), 'every public page has "Admin" as the FIRST header link, before Search and Study desk (' + pages.length + ' pages checked)');
 check(pages.every(f => { const t = read(f); const i = t.indexOf('<footer class="site-footer">'); return i > 0 && t.indexOf(FOOTER, i) > i; }), 'every public page has a small "Admin" link in its footer');
 check(pages.every(f => (read(f).match(/href="admin\.html"/g) || []).length === 2), 'and those are the only two links to the admin page on each public page');
@@ -65,7 +65,7 @@ const pkg = read('scripts/package-site.js');
 check(/'admin\.html'/.test(pkg), 'the package check insists that admin.html is in the deployed site');
 check(/['"]tests['"]/.test(pkg), 'the package script leaves tests/ (and so the practice fake) out of the deployed site');
 check(/tests\/fake-github\.js/.test(js) && fs.existsSync(path.join(root, 'tests/fake-github.js')), 'practice mode loads the fake from tests/fake-github.js, and only on localhost');
-check(/var LOCAL = \/\^\(localhost\|127\\\.0\\\.0\\\.1\|\\\[::1\\\]\)\$\/\.test\(location\.hostname\);/.test(code) && /if \(LOCAL\) \{/.test(code), 'the practice button exists only when the host is localhost');
+check(/var LOCAL = \/\^\(localhost\|127\\\.0\\\.0\\\.1\|\\\[::1\\\]\)\$\/\.test\(location\.hostname\);/.test(code) && /LOCAL \? h\(/.test(code), 'the practice button exists only when the host is localhost');
 
 // ---- the page is built from the site's own parts, and the extra scripts are ours and do nothing risky
 const study = read('study.html'), grab = (t, re) => (re.exec(t) || [''])[0];
@@ -73,7 +73,12 @@ const hdr = t => grab(t, /<header class="topbar"[\s\S]*?<\/header>/).replace(/ a
 check(hdr(html).length > 200 && hdr(html) === hdr(study), 'the header is the same as the Study desk page (logo, Admin / Search / Study desk menu, theme switch)');
 check(ftr(html).length > 100 && ftr(html) === ftr(study), 'the footer is the same as the Study desk page');
 check(/<a class="header-utility" href="admin\.html" aria-current="page">Admin<\/a>/.test(html), 'the Admin link in the header is marked as the current page');
-check(/class="page-hero study-hero a-hero"[^>]*><div class="page-hero-inner"><a class="backlink"/.test(html) && /class="section-kicker"/.test(html), 'the top section is the site\'s hero: Back link, small label, big heading, background');
+check(/<div class="a-top"><div class="a-top-id"><a class="backlink"[^>]*data-back[^>]*>[\s\S]*?<\/a><h1>Admin<\/h1><\/div><div class="admin-session" id="session" hidden><\/div><\/div>/.test(html), 'the small top area holds the Back link, "Admin", and the session line with Log out');
+check(/<footer class="site-footer"><div class="footer-brand">.*<\/div><nav class="footer-nav" aria-label="Footer"><a href="privacy.html">Privacy &amp; YouTube<\/a><a href="admin.html">Admin<\/a><a href="#top" class="back-top">/.test(html), 'the footer: logo and counts on the left; Privacy, Admin and Back to top together on the right');
+check(/type: 'password'[^}]*autocomplete: 'current-password'/.test(code) && /name: 'username'[^}]*autocomplete: 'username'/.test(code) && /h\('form', \{ id: 'signin-form'/.test(code) && !/autocomplete: 'off'[^}]*type: 'password'|type: 'password'[^}]*autocomplete: 'off'/.test(code), 'sign-in is a normal form with a username-style field and a password field that allow the browser to save and fill the token');
+check(!/PasswordCredential|navigator\.credentials/.test(code), 'the page never hands the token to anything itself (no Credential Management calls): only the browser\'s own password manager may keep it');
+check(/h\('dialog', \{ class: 'admin-dialog', id: 'signin'/.test(code) && /showModal\(\)/.test(code) && /addEventListener\('cancel',[^;]*;\s*goBack\(\)/.test(code) && /id: 'signin-close'[^)]*onclick: goBack/.test(code), 'sign-in is a modal pop-up; its close button and the Esc key both do what Back does');
+check(/target = '_blank'/.test(code) && /S\.stage !== 'login'/.test(code), 'while signed in, links to other pages open in a new tab');
 const scripts = []; html.replace(/<script\s+src="([^"]+)"/g, (m, u) => { scripts.push(u); });
 check(scripts.join() === 'assets/theme-init.js,assets/particles.js,assets/library-data.js,assets/app.js,assets/import-core.js,assets/preview.js,assets/admin.js', 'the page loads only these scripts, all from this site: ' + scripts.join(', '));
 const stripped = strip(read('assets/preview.js'));
