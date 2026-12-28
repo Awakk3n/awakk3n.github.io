@@ -1,0 +1,663 @@
+/* THE PRODUCT FIELD — import logic (no UI, no network, no dependencies).
+   Used by the admin page (in the browser) and by tests/import-core.test.js (in Node).
+
+   The flow:
+     1. splitMarkdown(text, {level, fileName, glossary})  -> draft sections + warnings + anything not published
+     2. the person edits the drafts: renameDraft, mergeDrafts, excludeDraft, or reorders the array
+     3. planImport(state, request)                        -> what will be added / replaced / removed, and the exact file changes
+     4. applyOps(files, plan.ops)                         -> the files as they will be after the commit (tests use this)
+
+   Rules this file enforces (see the tests):
+   - Text is never dropped silently. Everything in a file ends up in a section or in `unpublished`, and a check proves it.
+   - Section ids (book-N-ch-NN) are permanent: matched by heading on re-upload, never renumbered, never reused (topic.nextSection).
+   - Only topics created by the admin (managed: true) can be changed. The original three books are refused.
+   - Audio: a filled link adds or replaces; an empty one changes nothing.
+   Nothing here touches the network or the disk: it takes files in and gives files out. */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.FieldImport = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  var ACCENTS = ['mint', 'blue', 'amber'];
+  var MAX_SECTION_ID = 99;                      // ids are book-N-ch-NN: two digits
+  var RECHECKED = { 'unknown-term': 1, 'broken-chapter-link': 1, 'broken-book-link': 1, 'broken-resource-link': 1, 'broken-glossary-link': 1, 'old-book3-id': 1 };
+  var AUDIO_PATH = 'assets/audio-links.js';
+  var GLOSSARY_PATH = 'resources/04_glossary.md';
+  var BOOKS_PATH = 'books.json';
+
+  /* ------------------------------------------------------------------ small helpers */
+  function eol(text) { return String(text == null ? '' : text).replace(/^\ufeff/, '').replace(/\r\n?/g, '\n'); }
+  function pad2(n) { return String(n).padStart(2, '0'); }
+  function clone(value) { return JSON.parse(JSON.stringify(value)); }
+  function slugify(value) { return String(value).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').replace(/-+/g, '-'); }
+
+  // The word rule for new topics: whitespace-separated pieces that contain at least one letter or digit.
+  // (The old books' numbers came from an unknown tool and cannot be reproduced exactly; they are not recalculated.)
+  function countWords(text) {
+    var n = 0, parts = String(text || '').split(/\s+/);
+    for (var i = 0; i < parts.length; i++) if (/[\p{L}\p{N}]/u.test(parts[i])) n++;
+    return n;
+  }
+
+  // Heading text without Markdown decoration, for titles and for matching.
+  function plainText(raw) {
+    return String(raw || '')
+      .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/\[\[([a-z0-9][a-z0-9-]*)\]\]/gi, function (m, slug) { return slug.replace(/-/g, ' '); })
+      .replace(/<[^>]+>/g, '').replace(/`+/g, '').replace(/\*+/g, '').replace(/(^|\s)_+|_+(\s|$)/g, '$1$2')
+      .replace(/\\([\\`*_{}\[\]()#+\-.!])/g, '$1').replace(/\s+/g, ' ').trim();
+  }
+
+  // The key two headings are compared by: case, punctuation and a leading "Chapter 3:" / "3." are ignored,
+  // so renumbering a heading does not make it look like a different section.
+  function headingKey(raw) {
+    var s = plainText(raw).normalize('NFKC').toLowerCase(), full = s.replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    s = s.replace(/^(?:chapter|part|section|unit|lesson)\s+(?:\d+|[ivxlc]+)\s*[:.\-–—]?\s*/, '').replace(/^\d+(?:\.\d+)*[.):\-–—]?\s+/, '')
+      .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    return s || full;
+  }
+
+  function humanize(fileName) {
+    var stem = String(fileName || '').replace(/^.*[\\/]/, '').replace(/\.[A-Za-z0-9]+$/, '').replace(/^\d+[-_. ]+/, '').replace(/[-_]+/g, ' ').trim();
+    return stem ? stem.charAt(0).toUpperCase() + stem.slice(1) : 'Untitled';
+  }
+
+  /* ------------------------------------------------------------------ reading the structure of a Markdown file */
+  // Finds headings and fenced code, so that a "# comment" inside a code block is never mistaken for a heading.
+  function scan(lines) {
+    var headings = [], fenced = new Array(lines.length), inFence = false, fchar = '', flen = 0, i, m, line;
+    for (i = 0; i < lines.length; i++) {
+      fenced[i] = false; line = lines[i];
+      if (inFence) {
+        fenced[i] = true;
+        m = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line);
+        if (m && m[1].charAt(0) === fchar && m[1].length >= flen) inFence = false;
+        continue;
+      }
+      m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+      if (m && !(m[1].charAt(0) === '`' && m[2].indexOf('`') >= 0)) { inFence = true; fchar = m[1].charAt(0); flen = m[1].length; fenced[i] = true; continue; }
+      m = /^ {0,3}(#{1,6})(?=[ \t]|$)(.*)$/.exec(line);
+      if (m) {
+        var text = m[2].replace(/[ \t]+#+[ \t]*$/, '').trim();
+        if (/^#+$/.test(text)) text = '';
+        headings.push({ line: i, endLine: i, level: m[1].length, text: text, setext: false });
+        continue;
+      }
+      // a one-line paragraph underlined with === or --- is a heading too
+      if (i + 1 < lines.length && /\S/.test(line) && !/^ {4}/.test(line) && !/^\s*(?:[>|<]|[-*+][ \t]|\d+[.)][ \t])/.test(line) &&
+          /^ {0,3}(?:=+|-+)[ \t]*$/.test(lines[i + 1]) && (i === 0 || !/\S/.test(lines[i - 1]) || /^ {0,3}#{1,6}(?:[ \t]|$)/.test(lines[i - 1]))) {
+        headings.push({ line: i, endLine: i + 1, level: lines[i + 1].trim().charAt(0) === '=' ? 1 : 2, text: line.trim(), setext: true });
+        i++;
+      }
+    }
+    return { headings: headings, fenced: fenced };
+  }
+
+  // Moves every heading in `text` by `delta` levels (negative = up). Setext headings become "#" headings. Returns {text, capped}.
+  function shiftHeadings(text, delta) {
+    if (!delta) return { text: text, capped: 0 };
+    var lines = text.split('\n'), info = scan(lines), capped = 0, out = [], byLine = {};
+    info.headings.forEach(function (h) { byLine[h.line] = h; });
+    for (var i = 0; i < lines.length; i++) {
+      var h = byLine[i];
+      if (!h) { out.push(lines[i]); continue; }
+      var level = h.level + delta;
+      if (level > 6) { level = 6; capped++; }
+      if (level < 1) level = 1;
+      out.push(new Array(level + 1).join('#') + (h.text ? ' ' + h.text : ''));
+      i = h.endLine;
+    }
+    return { text: out.join('\n'), capped: capped };
+  }
+
+  function frontMatter(text) {
+    var m = /^---[ \t]*\n[\s\S]*?\n---[ \t]*(?:\n|$)/.exec(text);
+    return m ? { front: m[0], body: text.slice(m[0].length), lines: m[0].split('\n').length - 1 } : { front: '', body: text, lines: 0 };
+  }
+
+  function trimBlank(lines) {
+    var a = 0, b = lines.length;
+    while (a < b && !/\S/.test(lines[a])) a++;
+    while (b > a && !/\S/.test(lines[b - 1])) b--;
+    return lines.slice(a, b);
+  }
+
+  // Glossary terms written as [[slug]] outside code (the same rule as build_site_data.py).
+  function termsIn(text) {
+    var lines = text.split('\n'), info = scan(lines), found = {}, order = [];
+    lines.forEach(function (line, i) {
+      if (info.fenced[i]) return;
+      var plain = line.replace(/(`+)(.+?)\1/g, ' '), re = /\[\[([a-z0-9][a-z0-9-]*)\]\]/gi, m;
+      while ((m = re.exec(plain))) if (!found[m[1]]) { found[m[1]] = true; order.push(m[1]); }
+    });
+    return order;
+  }
+
+  function glossarySlugs(markdown) {
+    var out = {}, re = /^###\s+`?\[\[([a-z0-9-]+)\]\]`?\s+[—–-]\s+/gm, m;
+    while ((m = re.exec(eol(markdown)))) out[m[1]] = true;
+    return out;
+  }
+
+  // Traces of pasted chat/tool output that do not belong in a book. Reported, never removed.
+  function leftovers(lines, fenced, offset) {
+    var out = [];
+    lines.forEach(function (line, i) {
+      if (fenced[i]) return;
+      var found = [];
+      if (/^\s*-e(?:\s|$)/.test(line)) found.push(['echo-e', 'a line starts with "-e" (a shell "echo -e" leftover; a heading after it will not be seen as a heading)']);
+      if (/\\(?:newpage|pagebreak|clearpage)\b/.test(line)) found.push(['newpage', 'contains a LaTeX page break (\\newpage), which shows as plain text']);
+      if (/\bchunk\s*#?\d+/i.test(line) || /^\W*chunk\b/i.test(line)) found.push(['chunk', 'looks like a "chunk" note from splitting text across chat messages']);
+      if (/\b(?:say|type|reply(?:\s+with)?|respond(?:\s+with)?|send|write|enter)\s+["'“‘`]*continue\b/i.test(line) || /\bcontinued\s+in\s+(?:the\s+)?next\s+(?:message|reply|response|part|chunk)\b/i.test(line) || /\bcontinue\s+in\s+(?:the\s+)?next\s+(?:message|reply|response|chunk)\b/i.test(line)) found.push(['say-continue', 'looks like a "say continue" note left from a chat']);
+      found.forEach(function (f) { out.push({ code: f[0], line: offset + i + 1, message: 'Line ' + (offset + i + 1) + ': ' + f[1] + ' — "' + line.trim().slice(0, 70) + '"' }); });
+    });
+    return out;
+  }
+
+  // [label]: url definitions are file-wide; a section that uses one must carry it along when the file is split.
+  function refDefinitions(lines, fenced) {
+    var defs = {}, order = [];
+    lines.forEach(function (line, i) {
+      if (fenced[i]) return;
+      var m = /^ {0,3}\[([^\]\n]+)\]:[ \t]*\S.*$/.exec(line);
+      if (m) { var k = m[1].replace(/\s+/g, ' ').trim().toLowerCase(); if (!defs[k]) { defs[k] = line.trim(); order.push(k); } }
+    });
+    return { map: defs, order: order };
+  }
+
+  function usedRefLabels(bodyLines, fenced, defs) {
+    var used = {}, order = [];
+    bodyLines.forEach(function (line, i) {
+      if (fenced[i] || /^ {0,3}\[[^\]\n]+\]:/.test(line)) return;
+      var plain = line.replace(/(`+)(.+?)\1/g, ' '), m, re = /\[([^\]\n]*)\]\[([^\]\n]*)\]|\[([^\]\n]+)\](?![(\[:])/g;
+      while ((m = re.exec(plain))) {
+        var label = m[3] !== undefined ? m[3] : (m[2] || m[1]);
+        label = label.replace(/\s+/g, ' ').trim().toLowerCase();
+        if (defs.map[label] && !used[label]) { used[label] = true; order.push(label); }
+      }
+    });
+    return order;
+  }
+
+  /* ------------------------------------------------------------------ the publish checks (what tests/check-links.js would reject)
+     Anything found here BLOCKS the import: publishing it would make the site build fail (and the deploy would not run). */
+  function resourceIdsFrom(text) {
+    var ids = {}, re = /"id":\s*"([a-z-]+)"/g, m;
+    while ((m = re.exec(String(text || '')))) ids[m[1]] = true;
+    return ids;
+  }
+
+  // ctx: { chapterIds, bookIds, resourceIds|null, glossary|null }  (each an object used as a set)
+  function buildContext(books, files) {
+    var chapterIds = {}, bookIds = {};
+    books.forEach(function (b) { bookIds[String(b.id)] = true; (b.chapters || []).forEach(function (c) { chapterIds[c.id] = true; }); });
+    files = files || {};
+    return {
+      chapterIds: chapterIds, bookIds: bookIds,
+      resourceIds: files['assets/resource-data.js'] != null ? resourceIdsFrom(files['assets/resource-data.js']) : null,
+      glossary: files[GLOSSARY_PATH] != null ? glossarySlugs(files[GLOSSARY_PATH]) : null
+    };
+  }
+
+  // Returns [{code, message, refs}] for one piece of Markdown.
+  function publishProblems(md, ctx) {
+    var out = [], text = eol(md), m, seen = {};
+    function add(code, key, message, refs) { if (!seen[code + key]) { seen[code + key] = true; out.push({ code: code, message: message, refs: refs }); } }
+    var re = /read\.html\?chapter=([A-Za-z0-9_-]+)/g;
+    while ((m = re.exec(text))) if (!ctx.chapterIds[m[1]]) add('broken-chapter-link', m[1], 'links to the chapter "' + m[1] + '", which does not exist', [m[1]]);
+    re = /book\.html\?b=(\d+)/g;
+    while ((m = re.exec(text))) if (!ctx.bookIds[m[1]]) add('broken-book-link', m[1], 'links to book ' + m[1] + ', which does not exist', [m[1]]);
+    if (ctx.resourceIds) {
+      re = /resource\.html\?resource=([a-z-]+)/g;
+      while ((m = re.exec(text))) if (!ctx.resourceIds[m[1]]) add('broken-resource-link', m[1], 'links to the resource "' + m[1] + '", which does not exist', [m[1]]);
+    }
+    if (ctx.glossary) {
+      re = /resource\.html\?resource=glossary#term-([A-Za-z0-9_%-]+)/g;
+      while ((m = re.exec(text))) if (!ctx.glossary[m[1]]) add('broken-glossary-link', m[1], 'links to the glossary term "' + m[1] + '", which does not exist', [m[1]]);
+      termsIn(text).forEach(function (t) { if (!ctx.glossary[t]) add('unknown-term', t, 'uses the glossary term [[' + t + ']], which is not in resources/04_glossary.md', [t]); });
+    }
+    if (/book-3-c\d/.test(text)) add('old-book3-id', '', 'contains an old-style Book 3 id ("book-3-cNN"); the site\'s link check rejects those', []);
+    return out;
+  }
+
+  /* ------------------------------------------------------------------ drafts */
+  function composeMd(rawTitle, body, defs) {
+    var md = '# ' + rawTitle + '\n' + (body ? '\n' + body + '\n' : '');
+    if (defs && defs.length) md += '\n' + defs.join('\n') + '\n';
+    return md;
+  }
+
+  function makeDraft(key, rawTitle, body, extra) {
+    var d = {
+      key: key, rawTitle: rawTitle, title: plainText(rawTitle) || 'Untitled', body: body,
+      sourceHeadings: [extra.sourceHeading], defs: extra.defs || [], injected: extra.injected || 0,
+      level: extra.level, startLine: extra.startLine, endLine: extra.endLine, warnings: extra.warnings || [], excluded: false
+    };
+    return finishDraft(d);
+  }
+
+  function finishDraft(d) {
+    d.md = composeMd(d.rawTitle, d.body, d.defs);
+    d.words = countWords(d.rawTitle + '\n' + d.body);
+    d.sourceKeys = d.sourceHeadings.map(headingKey);
+    return d;
+  }
+
+  /* ------------------------------------------------------------------ 1. splitting */
+  function splitMarkdown(input, opts) {
+    opts = opts || {};
+    var level = opts.level === 2 ? 2 : 1, fileName = opts.fileName || '';
+    var text = eol(input), fm = frontMatter(text), lines = fm.body.split('\n'), info = scan(lines);
+    var result = { fileName: fileName, level: level, sections: [], unpublished: [], warnings: [], stats: {} };
+    var warn = function (code, message, extra) { var w = { code: code, message: message }; for (var k in extra || {}) w[k] = extra[k]; result.warnings.push(w); return w; };
+
+    if (fm.front) result.unpublished.push({ kind: 'front-matter', line: 1, text: fm.front.replace(/\n$/, ''), words: countWords(fm.front) });
+    var inputWords = countWords(fm.body);
+    var bounds = info.headings.filter(function (h) { return h.level <= level; });
+    if (!bounds.length) {
+      warn('no-headings', info.headings.length
+        ? 'No "' + (level === 1 ? '#' : '##') + '" headings found, so the whole file is one section. ' + (level === 1 ? 'Try splitting at ##.' : '')
+        : 'No headings found, so the whole file is one section.');
+    }
+
+    var defs = refDefinitions(lines, info.fenced), idx = 0, copied = 0;
+    function addSection(rawTitle, bodyLines, secLevel, sourceHeading, startIdx, endIdx, injected) {
+      var body = trimBlank(bodyLines).join('\n'), shift = Math.max(0, secLevel - 1);
+      var shifted = shiftHeadings(body, -shift);
+      // links like [text][label] need their [label]: url line, which may live in another section of the file
+      var bl = bodyLines, fenceInfo = scan(bl), used = usedRefLabels(bl, fenceInfo.fenced, defs);
+      var own = {}; bl.forEach(function (l, i) { var m = /^ {0,3}\[([^\]\n]+)\]:/.exec(l); if (m && !fenceInfo.fenced[i]) own[m[1].replace(/\s+/g, ' ').trim().toLowerCase()] = true; });
+      var extraDefs = used.filter(function (k) { return !own[k]; }).map(function (k) { return defs.map[k]; });
+      copied += extraDefs.length;
+      var d = makeDraft('s' + (++idx), rawTitle, shifted.text, {
+        sourceHeading: sourceHeading, level: secLevel, startLine: fm.lines + startIdx + 1, endLine: fm.lines + endIdx, defs: extraDefs, injected: injected
+      });
+      var section = d.key;
+      leftovers(lines.slice(startIdx, endIdx), info.fenced.slice(startIdx, endIdx), fm.lines + startIdx).forEach(function (l) {
+        d.warnings.push(l); warn(l.code, l.message, { section: section, line: l.line });
+      });
+      if (!countWords(body)) warn('empty-section', 'The section "' + d.title + '" (line ' + d.startLine + ') has a heading but no text.', { section: section, line: d.startLine });
+      if (extraDefs.length) warn('copied-links', 'The section "' + d.title + '" uses ' + extraDefs.length + ' link definition(s) written elsewhere in the file; they were copied into it.', { section: section });
+      result.sections.push(d);
+    }
+
+    var first = bounds.length ? bounds[0].line : lines.length;
+    var opening = lines.slice(0, first);
+    if (!bounds.length) {
+      var t = humanize(fileName);
+      addSection(t, lines, 1, '(whole file)', 0, lines.length, countWords(t));
+    } else {
+      if (/\S/.test(opening.join('\n'))) {
+        var title = humanize(fileName), preBody = opening.slice();
+        addSection(title, preBody, 1, '(opening text)', 0, first, countWords(title));
+      }
+      bounds.forEach(function (h, i) {
+        var from = h.endLine + 1, to = i + 1 < bounds.length ? bounds[i + 1].line : lines.length, body = lines.slice(from, to);
+        var headingText = h.text, hasBody = /\S/.test(body.join('\n'));
+        if (!hasBody && h.level < level) {                      // e.g. "# Part One" directly above a "## Chapter": nothing to publish, but never silent
+          result.unpublished.push({ kind: 'heading-only', line: fm.lines + h.line + 1, text: lines[h.line] + (h.setext ? '\n' + lines[h.endLine] : ''), words: countWords(headingText) });
+          warn('skipped-heading', 'The heading "' + plainText(headingText) + '" (line ' + (fm.lines + h.line + 1) + ') has no text of its own, so it is not a section. It is listed under "not published".');
+          return;
+        }
+        addSection(headingText || humanize(fileName), body, h.level, headingText || '(untitled heading)', h.line, to, headingText ? 0 : countWords(humanize(fileName)));
+      });
+    }
+
+    var total = 0;
+    result.sections.forEach(function (d) { total += d.words - d.injected; });
+    result.unpublished.forEach(function (u) { if (u.kind !== 'front-matter') total += u.words; });
+    result.stats = { sections: result.sections.length, inputWords: inputWords, accountedWords: total, copiedDefinitions: copied };
+    if (total !== inputWords) warn('words-lost', 'Word check failed: the file has ' + inputWords + ' words but the sections and the "not published" list hold ' + total + '. Nothing should be published from this split.', { blocking: true });
+    if (fm.front) warn('front-matter', 'The file starts with a metadata block (' + fm.lines + ' lines). It is not published; it is listed under "not published".');
+    if (result.sections.length > MAX_SECTION_ID) warn('too-many-sections', 'This split makes ' + result.sections.length + ' sections; a topic can hold at most ' + MAX_SECTION_ID + ' section ids. Split at a higher level or merge sections.', { blocking: true });
+    if (opts.glossary) checkTerms(result, opts.glossary);
+    if (opts.context) result.sections.forEach(function (d) {
+      publishProblems(d.md, opts.context).forEach(function (pr) {
+        if (pr.code === 'unknown-term' && opts.glossary) return;            // already reported by checkTerms
+        result.warnings.push({ code: pr.code, section: d.key, blocking: true, message: 'The section "' + d.title + '" ' + pr.message + '. Publishing is blocked until this is fixed.' });
+      });
+    });
+    var seen = {};
+    result.sections.forEach(function (d) { var k = headingKey(d.rawTitle); if (seen[k]) warn('duplicate-title', 'Two sections are called "' + d.title + '".', { section: d.key }); seen[k] = true; });
+    return result;
+  }
+
+  function checkTerms(result, glossary) {
+    var known = glossary && typeof glossary === 'object' && !Array.isArray(glossary) ? glossary : (function (a) { var o = {}; (a || []).forEach(function (s) { o[s] = true; }); return o; })(glossary);
+    result.warnings = result.warnings.filter(function (w) { return w.code !== 'unknown-term'; });
+    result.sections.forEach(function (d) {
+      var missing = termsIn(d.md).filter(function (t) { return !known[t]; });
+      if (missing.length) result.warnings.push({ code: 'unknown-term', section: d.key, terms: missing, blocking: true,
+        message: 'The section "' + d.title + '" uses glossary term(s) not in the glossary: ' + missing.map(function (t) { return '[[' + t + ']]'; }).join(', ') + '. Publishing is blocked: the site build\'s link check would fail. Add the term(s) to resources/04_glossary.md or remove them.' });
+    });
+    return result;
+  }
+
+  /* ------------------------------------------------------------------ 2. editing drafts */
+  function renameDraft(draft, title) {
+    var raw = String(title || '').trim();
+    if (!raw) throw new Error('A section needs a title.');
+    var d = clone(draft); d.rawTitle = raw; d.title = plainText(raw) || raw;
+    if (d.injected) d.injected = 0;           // a person-written title replaces the made-up one
+    return finishDraft(d);
+  }
+
+  function excludeDraft(draft, excluded) { var d = clone(draft); d.excluded = excluded !== false; return d; }
+
+  // Joins drafts (in the order given) into one. The first title is kept; each later title becomes a "##" heading inside it,
+  // and that section's own headings move one level down, so no text and no heading is lost.
+  function mergeDrafts(drafts, title) {
+    if (!drafts || drafts.length < 2) throw new Error('Merging needs at least two sections.');
+    var first = clone(drafts[0]), body = first.body, capped = 0, defs = first.defs.slice();
+    for (var i = 1; i < drafts.length; i++) {
+      var d = drafts[i], sh = shiftHeadings(d.body, 1);
+      capped += sh.capped;
+      body += (body ? '\n\n' : '') + '## ' + d.rawTitle + (sh.text ? '\n\n' + sh.text : '');
+      d.defs.forEach(function (x) { if (defs.indexOf(x) < 0) defs.push(x); });
+      first.sourceHeadings = first.sourceHeadings.concat(d.sourceHeadings);
+      first.injected += d.injected;
+      first.warnings = first.warnings.concat(d.warnings);
+      first.endLine = Math.max(first.endLine, d.endLine);
+    }
+    first.body = body; first.defs = defs;
+    if (title) { first.rawTitle = String(title).trim(); first.title = plainText(first.rawTitle) || first.rawTitle; first.injected = 0; }
+    first.merged = drafts.map(function (d) { return d.key; });
+    first.mergeCapped = capped;
+    return finishDraft(first);
+  }
+
+  /* ------------------------------------------------------------------ topics */
+  function createTopic(books, info) {
+    var title = String((info && info.title) || '').trim(), errors = [];
+    if (!title) errors.push('A topic needs a title.');
+    if (title.length > 120) errors.push('The title is longer than 120 characters.');
+    var tagline = String((info && info.tagline) || '').trim(), description = String((info && info.description) || '').trim();
+    if (errors.length) return { ok: false, errors: errors };
+    var next = books.reduce(function (m, b) { return Math.max(m, Number(b.id) || 0); }, 0) + 1;
+    var topic = { id: next, slug: 'book-' + next, title: title, subtitle: tagline, description: description, tagline: tagline,
+      accent: ACCENTS[(next - 1) % ACCENTS.length], managed: true, nextSection: 1, sources: {}, chapters: [] };
+    var all = clone(books); all.push(topic);
+    return { ok: true, topic: topic, books: all, ops: [{ path: BOOKS_PATH, content: serializeBooks(all) }] };
+  }
+
+  function serializeBooks(books) { return JSON.stringify(books, null, 2) + '\n'; }
+
+  /* ------------------------------------------------------------------ audio-links.js */
+  function parseYouTube(url) {
+    var u; try { u = new URL(String(url).trim()); } catch (e) { return null; }
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+    var host = u.hostname.toLowerCase().replace(/^(?:www|m|music)\./, ''), id = '';
+    if (host === 'youtu.be') id = u.pathname.split('/').filter(Boolean)[0] || '';
+    else if (host === 'youtube.com') {
+      id = u.searchParams.get('v') || '';
+      if (!id) { var m = u.pathname.match(/\/(?:shorts|embed|live)\/([^/?]+)/); id = m ? m[1] : ''; }
+    }
+    return /^[A-Za-z0-9_-]{6,20}$/.test(id) ? { id: id, url: String(url).trim() } : null;
+  }
+
+  function readAudio(text) {
+    var map = {}, re = /^window\.FIELD_AUDIO_LINKS\["([^"]+)"\]\s*=\s*"([^"]*)";[ \t]*$/gm, m;
+    while ((m = re.exec(eol(text)))) map[m[1]] = m[2];
+    return map;
+  }
+
+  // Edits the audio file as text so the comments and every other line stay exactly as they are.
+  function updateAudioLinks(text, change) {
+    var crlf = /\r\n/.test(text), lines = eol(text).split('\n'), set = change.set || {}, remove = change.remove || [];
+    var lineRe = /^window\.FIELD_AUDIO_LINKS\["([^"]+)"\]\s*=\s*"[^"]*";[ \t]*$/, last = -1, done = {}, out = [];
+    lines.forEach(function (line, i) { if (lineRe.test(line)) last = i; });
+    lines.forEach(function (line, i) {
+      var m = lineRe.exec(line);
+      if (m && remove.indexOf(m[1]) >= 0) { if (i === last) last = out.length - 1; return; }       // drop the line
+      if (m && Object.prototype.hasOwnProperty.call(set, m[1])) { out.push('window.FIELD_AUDIO_LINKS[' + JSON.stringify(m[1]) + '] = ' + JSON.stringify(set[m[1]]) + ';'); done[m[1]] = true; }
+      else out.push(line);
+      if (i === last) last = out.length - 1;
+    });
+    var fresh = Object.keys(set).filter(function (id) { return !done[id]; }).map(function (id) {
+      return 'window.FIELD_AUDIO_LINKS[' + JSON.stringify(id) + '] = ' + JSON.stringify(set[id]) + ';';
+    });
+    if (fresh.length) {
+      if (last < 0) { while (out.length && out[out.length - 1] === '') out.pop(); out.push.apply(out, fresh); out.push(''); }
+      else out.splice.apply(out, [last + 1, 0].concat(fresh));
+    }
+    var result = out.join('\n');
+    return crlf ? result.replace(/\n/g, '\r\n') : result;
+  }
+
+  /* ------------------------------------------------------------------ 3. planning an import */
+  function fileSlug(title) {
+    var s = slugify(plainText(title));
+    if (s.length > 60) s = s.slice(0, 60).replace(/-[^-]*$/, '') || s.slice(0, 60);
+    return s || 'section';
+  }
+
+  function sectionNumber(id) { var m = /-ch-(\d{2})$/.exec(id); return m ? Number(m[1]) : 0; }
+
+  /* Request:
+       { topicId, sources: [{ name, level, drafts, replaces?, map?, audio? }], removeSources?: [name], audio?: {sectionId: url}, order?: [sectionId] }
+     State:
+       { books, files?: {path: text}, paths?: [existing file paths] }   files needs assets/audio-links.js when audio changes,
+       resources/04_glossary.md for the glossary check, and a section's .md to tell "replaced" from "unchanged". */
+  function planImport(state, req) {
+    var plan = { ok: true, topicId: req.topicId, blocked: [], warnings: [], books: null, ops: [],
+      report: { added: [], replaced: [], unchanged: [], removed: [], excluded: [], unpublished: [], audio: { added: [], replaced: [], removed: [] }, order: [] } };
+    function block(msg) { plan.ok = false; plan.blocked.push(msg); }
+    var files = state.files || {}, paths = state.paths ? state.paths.slice() : null;
+    var hasPath = function (p) { return paths ? paths.indexOf(p) >= 0 : false; };
+
+    var books = clone(state.books), topic = books.filter(function (b) { return String(b.id) === String(req.topicId); })[0];
+    if (!topic) { block('There is no topic with id ' + req.topicId + '.'); return plan; }
+    if (!topic.managed) { block('"' + topic.title + '" was not created with the admin page, so it cannot be changed here.'); return plan; }
+
+    var regular = topic.chapters.filter(function (c) { return c.kind !== 'full-book'; });
+    var oldById = {}; regular.forEach(function (c) { oldById[c.id] = c; });
+    var meta = topic.sources || (topic.sources = {});
+    var nextNum = Math.max(Number(topic.nextSection) || 1, regular.reduce(function (m, c) { return Math.max(m, sectionNumber(c.id)); }, 0) + 1);
+    var glossary = state.glossary || (files[GLOSSARY_PATH] ? glossarySlugs(files[GLOSSARY_PATH]) : null);
+
+    var removedIds = [], writes = {}, deletes = [], audioSet = {}, draftIds = {}, changedIds = {};
+    var seenNames = {};
+
+    var sources = req.sources || [];
+    sources.forEach(function (src) {
+      var name = String(src.name || '').trim();
+      if (!name || /[\\/]/.test(name)) { block('A file name is missing or contains a folder path: "' + name + '".'); return; }
+      if (seenNames[name]) { block('The file "' + name + '" appears twice in this import.'); return; }
+      seenNames[name] = true;
+      var replaces = src.replaces ? String(src.replaces) : name;
+      var old = regular.filter(function (c) { return c.sourceFile === replaces; });
+      var drafts = (src.drafts || []);
+      var active = drafts.filter(function (d) { return !d.excluded; });
+      drafts.filter(function (d) { return d.excluded; }).forEach(function (d) { plan.report.excluded.push({ source: name, title: d.title, words: d.words }); });
+      (src.unpublished || []).forEach(function (u) { plan.report.unpublished.push({ source: name, kind: u.kind, line: u.line, text: u.text, words: u.words }); });
+      (src.warnings || []).forEach(function (w) {
+        if (RECHECKED[w.code]) return;                                   // recomputed below against the final state of the whole site
+        plan.warnings.push(Object.assign({ source: name }, w)); if (w.blocking) block(name + ': ' + w.message);
+      });
+
+      // --- match drafts to the file's existing sections: manual overrides first, then by heading, in order
+      var matched = {}, used = {};
+      active.forEach(function (d) {
+        var id = src.map && src.map[d.key];
+        if (!id) return;
+        var o = old.filter(function (c) { return c.id === id; })[0];
+        if (!o) { block('"' + d.title + '" was told to replace ' + id + ', which is not a section of ' + replaces + '.'); return; }
+        if (used[o.id]) { block(o.id + ' was chosen for two different sections.'); return; }
+        matched[d.key] = o; used[o.id] = true;
+      });
+      active.forEach(function (d) {
+        if (matched[d.key]) return;
+        for (var i = 0; i < old.length; i++) {
+          var o = old[i]; if (used[o.id]) continue;
+          var okeys = (o.sourceHeadings || [o.title]).map(headingKey);
+          if (d.sourceKeys.some(function (k) { return okeys.indexOf(k) >= 0; })) { matched[d.key] = o; used[o.id] = true; return; }
+        }
+      });
+
+      // --- ids and records
+      var seq = [];
+      active.forEach(function (d) {
+        if (!d.md || !/^# /.test(d.md)) { block('The section "' + d.title + '" has no "# title" line; use the rename tool instead of editing it by hand.'); return; }
+        var o = matched[d.key], id, file, status;
+        if (o) { id = o.id; file = o.file; }
+        else {
+          var n = nextNum++;
+          if (n > MAX_SECTION_ID) { block('This topic would need section id ' + n + '. Ids run 01 to ' + MAX_SECTION_ID + ' and a removed section\'s id is never reused. Merge sections or start a new topic.'); return; }
+          id = 'book-' + topic.id + '-ch-' + pad2(n);
+          file = 'chapters/b' + topic.id + '-' + pad2(n) + '-' + fileSlug(d.title) + '.md';
+        }
+        var rec = { id: id, num: 0, label: '', title: d.title, file: file, words: d.words, readUrl: 'read.html?chapter=' + id,
+          contentFile: file.replace(/\.md$/, '.content.js'), sourceFile: name, sourceHeadings: d.sourceHeadings.slice() };
+        var oldText = o && files[o.file] != null ? eol(files[o.file]) : null;
+        var sameText = oldText !== null && oldText.trim() === d.md.trim();
+        var info = { id: id, title: d.title, source: name, words: d.words, file: file };
+        if (!o) { plan.report.added.push(info); writes[file] = d.md; }
+        else if (sameText && o.title === d.title) plan.report.unchanged.push(info);
+        else { info.was = o.title; info.verified = oldText !== null; plan.report.replaced.push(info); if (!sameText) writes[file] = d.md; }
+        if (!o || !sameText) writes[file] = d.md;
+        draftIds[d.key] = id; changedIds[id] = true;
+        seq.push(rec);
+        if (d.mergeCapped) plan.warnings.push({ code: 'merge-capped', source: name, message: 'Merging pushed some headings in "' + d.title + '" below level 6; they were kept at level 6.' });
+        var url = src.audio && src.audio[d.key];
+        if (url != null && String(url).trim()) audioSet[id] = String(url).trim();
+      });
+      var ex = (src.audio || {});
+      drafts.filter(function (d) { return d.excluded && ex[d.key] && String(ex[d.key]).trim(); }).forEach(function (d) {
+        plan.warnings.push({ code: 'audio-ignored', source: name, message: 'An audio link was given for "' + d.title + '", which is excluded, so it was ignored.' });
+      });
+
+      // --- old sections with no match are removed
+      var gone = old.filter(function (o) { return !used[o.id]; });
+      gone.forEach(function (o) { removedIds.push(o.id); plan.report.removed.push({ id: o.id, title: o.title, source: replaces, words: o.words }); });
+
+      // --- put the file's sections where its old sections were (or at the end, for a new file)
+      var firstOld = -1;
+      regular.forEach(function (c, i) { if (firstOld < 0 && c.sourceFile === replaces) firstOld = i; });
+      var rest = regular.filter(function (c) { return c.sourceFile !== replaces; });
+      var at = firstOld < 0 ? rest.length : regular.slice(0, firstOld).filter(function (c) { return c.sourceFile !== replaces; }).length;
+      regular = rest.slice(0, at).concat(seq, rest.slice(at));
+      if (replaces !== name) delete meta[replaces];
+      meta[name] = { level: src.level === 2 ? 2 : 1, excluded: drafts.filter(function (d) { return d.excluded; }).map(function (d) { return d.sourceHeadings[0]; }) };
+    });
+
+    (req.removeSources || []).forEach(function (name) {
+      var gone = regular.filter(function (c) { return c.sourceFile === name; });
+      if (!gone.length) { plan.warnings.push({ code: 'nothing-to-remove', message: 'No sections came from "' + name + '".' }); }
+      gone.forEach(function (o) { removedIds.push(o.id); plan.report.removed.push({ id: o.id, title: o.title, source: name, words: o.words }); });
+      regular = regular.filter(function (c) { return c.sourceFile !== name; });
+      delete meta[name];
+    });
+
+    // --- optional explicit order of the whole topic
+    if (req.order) {
+      var ids = regular.map(function (c) { return c.id; }), want = req.order.slice();
+      if (want.length !== ids.length || want.some(function (id) { return ids.indexOf(id) < 0; }) || new Set(want).size !== want.length) block('The requested order must list every section of the topic exactly once.');
+      else { var byId = {}; regular.forEach(function (c) { byId[c.id] = c; }); regular = want.map(function (id) { return byId[id]; }); }
+    }
+
+    // --- numbers by position; ids never change
+    regular.forEach(function (c, i) { c.num = i + 1; c.label = pad2(i + 1); });
+    plan.report.order = regular.map(function (c) { return { id: c.id, label: c.label, title: c.title }; });
+
+    // --- removed sections: their files go, and so does their audio
+    removedIds.forEach(function (id) {
+      var o = oldById[id]; if (!o) return;
+      if (hasPath(o.file) || !paths) deletes.push(o.file);
+      if (hasPath(o.contentFile)) deletes.push(o.contentFile);
+    });
+
+    // --- the complete-book entry (build_site_data.py composes its text from the sections)
+    var N = topic.id, fullId = 'book-' + N + '-full-book', fullPath = 'chapters/b' + N + '-00-complete-book.md', fullContent = 'chapters/b' + N + '-00-complete-book.content.js';
+    var entry = null;
+    if (regular.length) {
+      entry = { id: fullId, num: 0, label: 'BOOK', title: 'Complete Book — ' + topic.title, file: fullPath,
+        words: regular.reduce(function (s, c) { return s + c.words; }, 0), readUrl: 'read.html?chapter=' + fullId, kind: 'full-book', contentFile: fullContent };
+    } else if (paths) {                                           // no sections left: the complete book and its generated pieces go too
+      paths.forEach(function (p) { if (p.indexOf('chapters/b' + N + '-00-complete-book.') === 0) deletes.push(p); });
+    }
+    topic.chapters = (entry ? [entry] : []).concat(regular);
+    topic.nextSection = nextNum;
+    var lastId = regular.reduce(function (m, c) { return Math.max(m, sectionNumber(c.id)); }, 0);
+    if (nextNum > MAX_SECTION_ID + 1 || lastId > MAX_SECTION_ID) block('A topic can hold at most ' + MAX_SECTION_ID + ' section ids.');
+
+    // --- audio: a filled box adds or replaces, an empty one changes nothing
+    Object.keys(req.audio || {}).forEach(function (id) {
+      var u = req.audio[id];
+      if (u != null && String(u).trim()) { if (!oldById[id] && !draftIds[id]) block('Audio was given for ' + id + ', which is not a section of this topic.'); else audioSet[id] = String(u).trim(); }
+    });
+    var audioText = files[AUDIO_PATH];
+    var currentAudio = audioText != null ? readAudio(audioText) : {};
+    var finalIds = {}; regular.forEach(function (c) { finalIds[c.id] = true; });
+    var toSet = {};
+    Object.keys(audioSet).forEach(function (id) {
+      var yt = parseYouTube(audioSet[id]);
+      var title = (regular.filter(function (c) { return c.id === id; })[0] || {}).title || id;
+      if (!yt) { block('The audio link for "' + title + '" is not a YouTube link: ' + audioSet[id]); return; }
+      if (!finalIds[id]) return;
+      if (currentAudio[id] === yt.url) return;                      // already that link: nothing to do
+      (currentAudio[id] ? plan.report.audio.replaced : plan.report.audio.added).push({ id: id, title: title, url: yt.url });
+      toSet[id] = yt.url;
+    });
+    var toRemove = removedIds.filter(function (id) { return currentAudio[id] !== undefined; });
+    toRemove.forEach(function (id) { plan.report.audio.removed.push({ id: id, title: (oldById[id] || {}).title || id, url: currentAudio[id] }); });
+    if (Object.keys(toSet).length || toRemove.length) {
+      if (audioText == null) block('assets/audio-links.js is needed to change audio links but was not provided.');
+      else writes[AUDIO_PATH] = updateAudioLinks(audioText, { set: toSet, remove: toRemove });
+    }
+
+    // --- the publish checks, against the site as it will be after this import
+    var ctx = buildContext(books, files);
+    if (!ctx.glossary && glossary) ctx.glossary = glossary;
+    var changed = changedIds;
+    sources.forEach(function (src) {
+      (src.drafts || []).forEach(function (d) {
+        if (d.excluded) return;
+        publishProblems(d.md, ctx).forEach(function (pr) { block('"' + d.title + '" (' + src.name + ') ' + pr.message + '. Fix it or exclude the section; publishing it would make the site build fail.'); });
+      });
+    });
+    if (!ctx.glossary) plan.warnings.push({ code: 'unchecked-terms', message: 'The glossary was not available, so [[terms]] were not checked.' });
+    if (!ctx.resourceIds) plan.warnings.push({ code: 'unchecked-resources', message: 'assets/resource-data.js was not available, so links to resource pages were not checked.' });
+    // sections that are NOT part of this import must not be left with a broken link (for instance to a section removed now)
+    var unchecked = 0;
+    books.forEach(function (b) {
+      if (!b.managed) return;
+      b.chapters.forEach(function (c) {
+        if (c.kind === 'full-book' || changed[c.id]) return;
+        var text = files[c.file];
+        if (text == null) { unchecked++; return; }
+        publishProblems(text, ctx).forEach(function (pr) { block('The existing section "' + c.title + '" (' + c.id + ') ' + pr.message + ' after this import. Re-upload that section\'s file, or keep the section it points to.'); });
+      });
+    });
+    if (unchecked) plan.warnings.push({ code: 'unchecked-sections', message: unchecked + ' existing section(s) were not provided, so links inside them to sections removed by this import could not be checked.' });
+    var titles = {}; regular.forEach(function (c) { var k = headingKey(c.title); (titles[k] = titles[k] || []).push(c.title); });
+    Object.keys(titles).forEach(function (k) { if (titles[k].length > 1) plan.warnings.push({ code: 'duplicate-title', message: 'Two sections of this topic are called "' + titles[k][0] + '".' }); });
+
+    if (!plan.ok) return plan;
+
+    plan.books = books;
+    var ops = [];
+    Object.keys(writes).sort().forEach(function (p) { ops.push({ path: p, content: writes[p] }); });
+    deletes.filter(function (p, i, a) { return a.indexOf(p) === i && !writes[p]; }).sort().forEach(function (p) { ops.push({ path: p, delete: true }); });
+    ops.push({ path: BOOKS_PATH, content: serializeBooks(books) });
+    plan.ops = ops;
+    return plan;
+  }
+
+  // The files as they will be once the plan is committed.
+  function applyOps(files, ops) {
+    var out = Object.assign({}, files);
+    ops.forEach(function (op) { if (op.delete) delete out[op.path]; else out[op.path] = op.content; });
+    return out;
+  }
+
+  return {
+    MAX_SECTION_ID: MAX_SECTION_ID,
+    splitMarkdown: splitMarkdown, renameDraft: renameDraft, excludeDraft: excludeDraft, mergeDrafts: mergeDrafts,
+    checkTerms: checkTerms, glossarySlugs: glossarySlugs,
+    createTopic: createTopic, planImport: planImport, applyOps: applyOps, serializeBooks: serializeBooks,
+    updateAudioLinks: updateAudioLinks, readAudio: readAudio, parseYouTube: parseYouTube,
+    buildContext: buildContext, publishProblems: publishProblems,
+    countWords: countWords, headingKey: headingKey, plainText: plainText, scan: scan, termsIn: termsIn
+  };
+});

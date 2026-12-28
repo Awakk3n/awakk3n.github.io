@@ -31,18 +31,24 @@ jobs:
         with:
           python-version: '3.12'
 
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Import logic tests
+        run: node tests/import-core.test.js
+
       - name: Install the markdown renderer (pinned)
         run: python -m pip install markdown-it-py==4.3.0
 
       - name: Build site data from the Markdown sources
         run: python build_site_data.py
 
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '22'
-
       - name: Link check
         run: node tests/check-links.js
+
+      - name: Import end-to-end test (real build, copy of the repo)
+        run: node tests/import-e2e.js
 
       - name: Package the site and check the package
         run: node scripts/package-site.js

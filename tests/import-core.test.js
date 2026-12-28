@@ -1,0 +1,446 @@
+/* Tests for assets/import-core.js (no browser, no dependencies).
+   Run:  node tests/import-core.test.js      (from the repository root or from tests/; exits 1 on any failure) */
+const fs = require('fs'), path = require('path'), assert = require('assert');
+const root = path.resolve(__dirname, '..');
+const I = require(path.join(root, 'assets', 'import-core.js'));
+const read = f => fs.readFileSync(path.join(root, f), 'utf8');
+
+const allBooks = JSON.parse(read('books.json'));
+const realBooks = allBooks.filter(b => !b.managed);        // the original books only: tests never depend on topics added later
+const RESOURCES = read('assets/resource-data.js');
+const AUDIO = read('assets/audio-links.js'), GLOSSARY = read('resources/04_glossary.md');
+const gloss = I.glossarySlugs(GLOSSARY);
+
+let passed = 0; const failed = [];
+function test(name, fn) { try { fn(); passed++; console.log('PASS ' + name); } catch (e) { failed.push(name); console.log('FAIL ' + name + '\n     ' + String(e.message).split('\n').join('\n     ')); } }
+
+/* ---------- helpers ---------- */
+function newTopic(books, title) { const r = I.createTopic(books || realBooks, { title: title || 'Test topic', tagline: 'A tagline', description: 'A description' }); assert(r.ok, 'topic created'); return r; }
+function stateFor(books, files) { return { books, files: Object.assign({ 'assets/audio-links.js': AUDIO, 'resources/04_glossary.md': GLOSSARY, 'assets/resource-data.js': RESOURCES }, files || {}) }; }
+function drafts(md, level, name) { return I.splitMarkdown(md, { level: level || 1, fileName: name || 'notes.md', glossary: gloss }); }
+function src(res, name, extra) { return Object.assign({ name: name || 'notes.md', level: res.level, drafts: res.sections, unpublished: res.unpublished, warnings: res.warnings }, extra || {}); }
+// run an import and return the next state (books + files), like a commit would
+function run(st, req) {
+  const plan = I.planImport(st, req);
+  assert(plan.ok, 'plan should be ok, blocked: ' + plan.blocked.join(' | '));
+  return { plan, state: { books: plan.books, files: I.applyOps(st.files, plan.ops) } };
+}
+const regularOf = (books, id) => books.find(b => b.id === id).chapters.filter(c => c.kind !== 'full-book');
+const codes = w => w.map(x => x.code);
+
+const DOC = [
+  '# The Book', '', 'Opening words of the book.', '',
+  '## Alpha', '', 'Alpha text with a [[' + Object.keys(gloss)[0] + ']] term.', '', '### Alpha detail', '', 'More alpha.', '',
+  '## Beta', '', 'Beta text.', '', '```bash', '# not a heading', '## also not', '```', '',
+  '## Gamma', '', 'Gamma text.', ''
+].join('\n');
+
+/* ================= reading structure ================= */
+test('headings: code blocks, #hashtags, indented code and closing hashes are handled', () => {
+  const lines = ['# A #', '#hashtag is text', '    # indented code', '```', '# in fence', '```', '~~~~', '## in tilde fence', '~~~~', '## B ##   ', '#', '####### seven'];
+  const h = I.scan(lines).headings.map(x => x.level + ':' + x.text);
+  assert.deepStrictEqual(h, ['1:A', '2:B', '1:']);
+});
+
+test('headings: a one-line paragraph underlined with === or --- is a heading; lists and tables are not', () => {
+  const h = I.scan(['Title', '=====', '', 'Sub', '---', '', '- item', '---', '', '| a | b |', '|---|---|']).headings.map(x => x.level + ':' + x.text);
+  assert.deepStrictEqual(h, ['1:Title', '2:Sub']);
+});
+
+/* ================= splitting ================= */
+test('split at #: the file title is a section; split at ##: the title line is listed, not silently dropped', () => {
+  const a = drafts(DOC, 1);
+  assert.strictEqual(a.sections.length, 1);                              // only one "#" heading
+  assert.strictEqual(a.sections[0].title, 'The Book');
+  const b = drafts(DOC, 2);
+  assert.deepStrictEqual(b.sections.map(s => s.title), ['The Book', 'Alpha', 'Beta', 'Gamma']);   // opening text keeps the title
+  assert.strictEqual(b.unpublished.length, 0);
+});
+
+test('split at ##: "# Title" with no text of its own is listed under not-published and in a warning', () => {
+  const r = drafts('# Only a title\n\n## One\n\nText one.\n\n## Two\n\nText two.\n', 2);
+  assert.deepStrictEqual(r.sections.map(s => s.title), ['One', 'Two']);
+  assert.strictEqual(r.unpublished.length, 1);
+  assert.strictEqual(r.unpublished[0].kind, 'heading-only');
+  assert(/Only a title/.test(r.unpublished[0].text));
+  assert(codes(r.warnings).includes('skipped-heading'));
+});
+
+test('split at ##: sub-headings move up one level so every section looks like a normal chapter; text is unchanged', () => {
+  const r = drafts(DOC, 2), alpha = r.sections.find(s => s.title === 'Alpha');
+  assert(/^# Alpha\n/.test(alpha.md));
+  assert(/\n## Alpha detail\n/.test(alpha.md), 'the ### became ##');
+  assert(/More alpha\./.test(alpha.md));
+});
+
+test('a "#" inside a code block never starts a section', () => {
+  const r = drafts(DOC, 2), beta = r.sections.find(s => s.title === 'Beta');
+  assert(/# not a heading/.test(beta.md) && /## also not/.test(beta.md), 'code kept intact, headings inside code not shifted');
+  assert.strictEqual(r.sections.length, 4);
+});
+
+test('text before the first heading becomes its own section; a file with no headings is one section named after the file', () => {
+  const r = drafts('Some opening text.\n\n## First\n\nBody.\n', 2, '01_my-notes.md');
+  assert.deepStrictEqual(r.sections.map(s => s.title), ['My notes', 'First']);
+  const none = drafts('Just words here, no headings.\n', 1, 'plain_file.md');
+  assert.strictEqual(none.sections.length, 1);
+  assert.strictEqual(none.sections[0].title, 'Plain file');
+  assert(codes(none.warnings).includes('no-headings'));
+});
+
+test('front matter is not published but is listed, and the word check still balances', () => {
+  const r = drafts('---\ntitle: X\ntags: [a]\n---\n# Real\n\nBody text.\n', 1);
+  assert.strictEqual(r.sections.length, 1);
+  assert.strictEqual(r.unpublished[0].kind, 'front-matter');
+  assert(!codes(r.warnings).includes('words-lost'));
+});
+
+test('a link written as [text][label] keeps its [label]: url line when the file is split', () => {
+  const r = drafts('# Doc\n\n## One\n\nSee [the site][s].\n\n## Two\n\nNo links.\n\n[s]: https://example.com/\n', 2);
+  const one = r.sections.find(s => s.title === 'One'), two = r.sections.find(s => s.title === 'Two');
+  assert(/\[s\]: https:\/\/example\.com\//.test(one.md), 'definition copied into the section that uses it');
+  assert(codes(r.warnings).includes('copied-links'));
+  assert(!/example\.com/.test(two.md.replace(/\n\[s\]:.*$/m, '')) || two.md.indexOf('See') < 0);
+});
+
+test('setext headings (Title / =====) split like # headings', () => {
+  const r = drafts('First\n=====\n\nText a.\n\nSecond\n======\n\nText b.\n', 1);
+  assert.deepStrictEqual(r.sections.map(s => s.title), ['First', 'Second']);
+});
+
+test('NO TEXT IS LOST: all 85 real chapters, split at # and at ##, balance to the word', () => {
+  let files = 0, sections = 0;
+  realBooks.forEach(b => b.chapters.forEach(c => {
+    if (c.kind === 'full-book') return;
+    const text = read(c.file);
+    [1, 2].forEach(level => {
+      const r = I.splitMarkdown(text, { level, fileName: path.basename(c.file) });
+      assert(!codes(r.warnings).includes('words-lost'), c.file + ' level ' + level + ': ' + (r.warnings.find(w => w.code === 'words-lost') || {}).message);
+      assert.strictEqual(r.stats.accountedWords, r.stats.inputWords, c.file);
+      assert(r.sections.length >= 1);
+      files++; sections += r.sections.length;
+    });
+  }));
+  console.log('     (' + files + ' splits, ' + sections + ' sections checked)');
+});
+
+test('merging keeps every word: the second title becomes a ## heading and its sub-headings move down', () => {
+  const r = drafts(DOC, 2), a = r.sections[1], b = r.sections[2];
+  const m = I.mergeDrafts([a, b]);
+  assert(/\n## Beta\n/.test(m.md) && /Alpha text/.test(m.md) && /Beta text/.test(m.md));
+  assert.strictEqual(m.words, a.words + b.words);
+  assert.deepStrictEqual(m.sourceHeadings, ['Alpha', 'Beta']);
+});
+
+test('rename keeps the old heading for matching; merge/rename/exclude do not change the input', () => {
+  const r = drafts(DOC, 2), a = r.sections[1], before = JSON.stringify(a);
+  const n = I.renameDraft(a, 'Alpha, renamed');
+  assert.strictEqual(n.title, 'Alpha, renamed'); assert(/^# Alpha, renamed\n/.test(n.md)); assert.deepStrictEqual(n.sourceHeadings, ['Alpha']);
+  I.excludeDraft(a, true); assert.strictEqual(JSON.stringify(a), before);
+});
+
+/* ================= warnings ================= */
+test('leftovers are reported with line numbers and never removed', () => {
+  const md = '# T\n\n-e \\newpage\n\nchunk 3 of 5\n\nsay continue to get the rest\n\n```\n-e inside code is fine\n```\n';
+  const r = drafts(md, 1);
+  assert.deepStrictEqual(codes(r.warnings).filter(c => c !== 'words-lost').sort(), ['chunk', 'echo-e', 'newpage', 'say-continue'].sort());
+  assert(r.sections[0].md.includes('-e \\newpage') && r.sections[0].md.includes('say continue'), 'text kept');
+  const nl = drafts('# T\n\nA page break: \\newpage here\n', 1);
+  assert(codes(nl.warnings).includes('newpage'));
+});
+
+test('[[terms]] missing from the glossary are reported (they would fail the link check); known ones and code spans are fine', () => {
+  const known = Object.keys(gloss)[0];
+  const r = drafts('# T\n\nGood [[' + known + ']] and bad [[no-such-term-xyz]] and code `[[also-bad]]`.\n', 1);
+  const w = r.warnings.filter(x => x.code === 'unknown-term');
+  assert.strictEqual(w.length, 1);
+  assert.deepStrictEqual(w[0].terms, ['no-such-term-xyz']);
+});
+
+test('over 99 sections: warned, and the import is blocked', () => {
+  const md = Array.from({ length: 100 }, (_, i) => '# S' + (i + 1) + '\n\ntext ' + (i + 1) + '\n').join('\n');
+  const r = drafts(md, 1);
+  assert(codes(r.warnings).includes('too-many-sections'));
+  const t = newTopic();
+  const plan = I.planImport(stateFor(t.books), { topicId: t.topic.id, sources: [src(r)] });
+  assert(!plan.ok && plan.blocked.length);
+});
+
+/* ================= topics ================= */
+test('a new topic gets the next id, the accent cycle, and is marked managed', () => {
+  assert.deepStrictEqual(realBooks.map(b => b.id), [1, 2, 3], 'the three original books are the only unmanaged ones');
+  const t4 = newTopic(), t5 = newTopic(t4.books, 'Fifth'), t6 = newTopic(t5.books, 'Sixth'), t7 = newTopic(t6.books, 'Seventh');
+  assert.deepStrictEqual([t4, t5, t6, t7].map(t => t.topic.id), [4, 5, 6, 7]);
+  assert.deepStrictEqual([t4, t5, t6, t7].map(t => t.topic.accent), ['mint', 'blue', 'amber', 'mint']);
+  assert(t4.topic.managed === true && t4.topic.slug === 'book-4');
+  assert(!I.createTopic(realBooks, { title: '  ' }).ok);
+});
+
+test('the original three books are refused; so is any topic not created by the admin page', () => {
+  const md = drafts(DOC, 2);
+  [1, 2, 3].forEach(id => {
+    const plan = I.planImport(stateFor(realBooks), { topicId: id, sources: [src(md)] });
+    assert(!plan.ok && plan.ops.length === 0 && /cannot be changed here/.test(plan.blocked[0]), 'topic ' + id);
+  });
+  assert(!I.planImport(stateFor(realBooks), { topicId: 99, sources: [] }).ok);
+});
+
+test('books.json writes back byte for byte in the builder\'s format', () => {
+  assert.strictEqual(I.serializeBooks(allBooks), read('books.json').replace(/\r\n/g, '\n'));
+});
+
+/* ================= importing ================= */
+test('first import: ids, numbers, words, files, source file, complete-book entry', () => {
+  const t = newTopic(), res = drafts(DOC, 2);
+  const { plan, state } = run(stateFor(t.books), { topicId: 4, sources: [src(res)] });
+  const ch = regularOf(state.books, 4);
+  assert.deepStrictEqual(ch.map(c => c.id), ['book-4-ch-01', 'book-4-ch-02', 'book-4-ch-03', 'book-4-ch-04']);
+  assert.deepStrictEqual(ch.map(c => c.label), ['01', '02', '03', '04']);
+  assert.deepStrictEqual(ch.map(c => c.num), [1, 2, 3, 4]);
+  assert(ch.every(c => c.sourceFile === 'notes.md' && c.readUrl === 'read.html?chapter=' + c.id && /^chapters\/b4-0\d-[a-z0-9-]+\.md$/.test(c.file)));
+  assert(ch.every(c => c.words === I.countWords(state.files[c.file])), 'words match the saved text');
+  assert.strictEqual(plan.report.added.length, 4);
+  const topic = state.books.find(b => b.id === 4), full = topic.chapters[0];
+  assert.strictEqual(full.kind, 'full-book'); assert.strictEqual(full.id, 'book-4-full-book'); assert.strictEqual(full.file, 'chapters/b4-00-complete-book.md');
+  assert.strictEqual(full.words, ch.reduce((s, c) => s + c.words, 0));
+  assert.strictEqual(topic.nextSection, 5);
+  assert.deepStrictEqual(topic.sources['notes.md'], { level: 2, excluded: [] });
+});
+
+test('re-uploading the same file changes nothing: same ids, nothing replaced', () => {
+  const t = newTopic(), first = run(stateFor(t.books), { topicId: 4, sources: [src(drafts(DOC, 2))] });
+  const second = run(first.state, { topicId: 4, sources: [src(drafts(DOC, 2))] });
+  assert.strictEqual(second.plan.report.unchanged.length, 4);
+  assert.strictEqual(second.plan.report.added.length + second.plan.report.replaced.length + second.plan.report.removed.length, 0);
+  assert.deepStrictEqual(regularOf(second.state.books, 4).map(c => c.id), regularOf(first.state.books, 4).map(c => c.id));
+  assert(!second.plan.ops.some(o => /\.md$/.test(o.path)), 'no section file is rewritten');
+});
+
+test('re-upload: edited text is "replaced" under the same id; a new heading gets a new id; a missing one is removed', () => {
+  const t = newTopic(), first = run(stateFor(t.books), { topicId: 4, sources: [src(drafts(DOC, 2))] });
+  const idOf = title => regularOf(first.state.books, 4).find(c => c.title === title).id;
+  const edited = DOC.replace('Beta text.', 'Beta text, now edited.').replace('## Gamma', '## Delta').replace('Gamma text.', 'Delta text.');
+  const { plan, state } = run(first.state, { topicId: 4, sources: [src(drafts(edited, 2))] });
+  assert.deepStrictEqual(plan.report.replaced.map(r => r.title), ['Beta']);
+  assert.strictEqual(plan.report.replaced[0].id, idOf('Beta'));
+  assert.deepStrictEqual(plan.report.added.map(r => r.title), ['Delta']);
+  assert.deepStrictEqual(plan.report.removed.map(r => r.title), ['Gamma']);
+  assert.strictEqual(plan.report.added[0].id, 'book-4-ch-05', 'a new id, not the removed one');
+  assert(plan.ops.some(o => o.delete && o.path === first.state.books.find(b => b.id === 4).chapters.find(c => c.title === 'Gamma').file), 'the removed section file is deleted');
+  assert(!(state.files[first.state.books.find(b => b.id === 4).chapters.find(c => c.title === 'Gamma').file]));
+});
+
+test('ids are never reused: remove the last section, import a new one, it gets the next unused number', () => {
+  const t = newTopic(), first = run(stateFor(t.books), { topicId: 4, sources: [src(drafts('# A\n\nx\n\n# B\n\ny\n', 1))] });
+  const dropB = run(first.state, { topicId: 4, sources: [src(drafts('# A\n\nx\n', 1))] });
+  assert.deepStrictEqual(dropB.plan.report.removed.map(r => r.id), ['book-4-ch-02']);
+  const addC = run(dropB.state, { topicId: 4, sources: [src(drafts('# A\n\nx\n\n# C\n\nz\n', 1))] });
+  assert.deepStrictEqual(addC.plan.report.added.map(r => r.id), ['book-4-ch-03']);
+});
+
+test('reordering the headings in the file changes positions, not ids', () => {
+  const t = newTopic(), first = run(stateFor(t.books), { topicId: 4, sources: [src(drafts('# A\n\na\n\n# B\n\nb\n\n# C\n\nc\n', 1))] });
+  const { state, plan } = run(first.state, { topicId: 4, sources: [src(drafts('# C\n\nc\n\n# A\n\na\n\n# B\n\nb\n', 1))] });
+  const ch = regularOf(state.books, 4);
+  assert.deepStrictEqual(ch.map(c => c.title), ['C', 'A', 'B']);
+  assert.deepStrictEqual(ch.map(c => c.id), ['book-4-ch-03', 'book-4-ch-01', 'book-4-ch-02']);
+  assert.deepStrictEqual(ch.map(c => c.label), ['01', '02', '03']);
+  assert.strictEqual(plan.report.unchanged.length, 3);
+});
+
+test('a heading changed in the file is a different section unless you say it is the same one (override keeps the id)', () => {
+  const t = newTopic(), first = run(stateFor(t.books), { topicId: 4, sources: [src(drafts('# Intro\n\nhello\n', 1))] });
+  const renamed = drafts('# Introduction\n\nhello again\n', 1);
+  const plain = I.planImport(first.state, { topicId: 4, sources: [src(renamed)] });
+  assert.strictEqual(plain.report.added.length, 1); assert.strictEqual(plain.report.removed.length, 1);
+  const kept = run(first.state, { topicId: 4, sources: [src(renamed, 'notes.md', { map: { s1: 'book-4-ch-01' } })] });
+  assert.deepStrictEqual(kept.plan.report.replaced.map(r => r.id), ['book-4-ch-01']);
+  assert.strictEqual(kept.plan.report.removed.length, 0);
+  assert.strictEqual(regularOf(kept.state.books, 4)[0].title, 'Introduction');
+  assert.deepStrictEqual(regularOf(kept.state.books, 4)[0].sourceHeadings, ['Introduction']);
+});
+
+test('headings match despite case, punctuation and "Chapter 3:" / "3." prefixes', () => {
+  assert.strictEqual(I.headingKey('Chapter 3: The Plan!'), I.headingKey('the plan'));
+  assert.strictEqual(I.headingKey('4. The Plan'), I.headingKey('The  PLAN'));
+  assert.notStrictEqual(I.headingKey('The Plan'), I.headingKey('The Planet'));
+  const t = newTopic(), first = run(stateFor(t.books), { topicId: 4, sources: [src(drafts('# 1. Setup\n\na\n\n# 2. Launch\n\nb\n', 1))] });
+  const again = run(first.state, { topicId: 4, sources: [src(drafts('# Launch\n\nb\n\n# Setup\n\na\n', 1))] });
+  assert.strictEqual(again.plan.report.added.length + again.plan.report.removed.length, 0);
+});
+
+test('two sections with the same heading are matched in order', () => {
+  const t = newTopic(), first = run(stateFor(t.books), { topicId: 4, sources: [src(drafts('# Notes\n\nfirst\n\n# Notes\n\nsecond\n', 1))] });
+  assert(codes(I.splitMarkdown('# Notes\n\nfirst\n\n# Notes\n\nsecond\n', { level: 1 }).warnings).includes('duplicate-title'));
+  const again = run(first.state, { topicId: 4, sources: [src(drafts('# Notes\n\nfirst\n\n# Notes\n\nsecond CHANGED\n', 1))] });
+  assert.deepStrictEqual(again.plan.report.replaced.map(r => r.id), ['book-4-ch-02']);
+  assert.strictEqual(again.plan.report.unchanged.length, 1);
+});
+
+test('merged sections: the first id survives, the other is removed and never reused, no words lost', () => {
+  const t = newTopic(), first = run(stateFor(t.books), { topicId: 4, sources: [src(drafts('# A\n\naaa words\n\n# B\n\nbbb words\n\n# C\n\nccc\n', 1))] });
+  const r = drafts('# A\n\naaa words\n\n# B\n\nbbb words\n\n# C\n\nccc\n', 1);
+  const merged = I.mergeDrafts([r.sections[0], r.sections[1]]);
+  const out = run(first.state, { topicId: 4, sources: [Object.assign(src(r), { drafts: [merged, r.sections[2]] })] });
+  assert.deepStrictEqual(regularOf(out.state.books, 4).map(c => c.id), ['book-4-ch-01', 'book-4-ch-03']);
+  assert.deepStrictEqual(out.plan.report.removed.map(x => x.id), ['book-4-ch-02']);
+  assert(/bbb words/.test(out.state.files[regularOf(out.state.books, 4)[0].file]));
+  assert.strictEqual(out.state.books.find(b => b.id === 4).nextSection, 4);
+});
+
+test('excluded sections are not published but are reported, and remembered per file', () => {
+  const t = newTopic(), r = drafts('# A\n\naaa\n\n# B\n\nbbb\n', 1);
+  const { plan, state } = run(stateFor(t.books), { topicId: 4, sources: [Object.assign(src(r), { drafts: [r.sections[0], I.excludeDraft(r.sections[1])] })] });
+  assert.deepStrictEqual(regularOf(state.books, 4).map(c => c.title), ['A']);
+  assert.deepStrictEqual(plan.report.excluded.map(x => x.title), ['B']);
+  assert.deepStrictEqual(state.books.find(b => b.id === 4).sources['notes.md'].excluded, ['B']);
+});
+
+test('not-published items (title only, front matter) travel into the report', () => {
+  const t = newTopic(), r = drafts('---\na: b\n---\n# Title only\n\n## One\n\nx\n', 2);
+  const { plan } = run(stateFor(t.books), { topicId: 4, sources: [src(r)] });
+  assert.deepStrictEqual(plan.report.unpublished.map(u => u.kind).sort(), ['front-matter', 'heading-only']);
+});
+
+test('uploading under another name can replace a file\'s sections ("replaces"); removing a file removes its sections', () => {
+  const t = newTopic(), first = run(stateFor(t.books), { topicId: 4, sources: [src(drafts('# A\n\na\n\n# B\n\nb\n', 1), 'old-name.md')] });
+  const moved = run(first.state, { topicId: 4, sources: [src(drafts('# A\n\na\n\n# B\n\nb2\n', 1), 'new-name.md', { replaces: 'old-name.md' })] });
+  assert.deepStrictEqual(moved.plan.report.replaced.map(r => r.id), ['book-4-ch-02']);
+  assert(regularOf(moved.state.books, 4).every(c => c.sourceFile === 'new-name.md'));
+  assert(moved.state.books.find(b => b.id === 4).sources['new-name.md'] && !moved.state.books.find(b => b.id === 4).sources['old-name.md']);
+  const gone = run(moved.state, { topicId: 4, removeSources: ['new-name.md'] });
+  assert.strictEqual(regularOf(gone.state.books, 4).length, 0);
+  assert(!gone.state.books.find(b => b.id === 4).chapters.some(c => c.kind === 'full-book'), 'no sections: no complete book');
+  assert.strictEqual(gone.state.books.find(b => b.id === 4).nextSection, 3);
+});
+
+test('two files in one topic: re-uploading one leaves the other untouched', () => {
+  const t = newTopic(), a = run(stateFor(t.books), { topicId: 4, sources: [src(drafts('# A1\n\na\n\n# A2\n\nb\n', 1), 'a.md')] });
+  const b = run(a.state, { topicId: 4, sources: [src(drafts('# B1\n\nc\n', 1), 'b.md')] });
+  const a2 = run(b.state, { topicId: 4, sources: [src(drafts('# A1\n\na\n\n# A1b\n\nnew\n\n# A2\n\nb\n', 1), 'a.md')] });
+  const ch = regularOf(a2.state.books, 4);
+  assert.deepStrictEqual(ch.map(c => c.title), ['A1', 'A1b', 'A2', 'B1']);
+  assert.strictEqual(ch.find(c => c.title === 'B1').id, 'book-4-ch-03');
+  assert.deepStrictEqual(a2.plan.report.added.map(x => x.id), ['book-4-ch-04']);
+  assert(!a2.plan.ops.some(o => o.path === ch.find(c => c.title === 'B1').file), 'B1 file not rewritten');
+});
+
+test('explicit order must list every section once; ids stay', () => {
+  const t = newTopic(), first = run(stateFor(t.books), { topicId: 4, sources: [src(drafts('# A\n\na\n\n# B\n\nb\n', 1))] });
+  const ok = run(first.state, { topicId: 4, order: ['book-4-ch-02', 'book-4-ch-01'] });
+  assert.deepStrictEqual(regularOf(ok.state.books, 4).map(c => c.id + ':' + c.label), ['book-4-ch-02:01', 'book-4-ch-01:02']);
+  assert(!I.planImport(first.state, { topicId: 4, order: ['book-4-ch-01'] }).ok);
+});
+
+test('the input state is never changed by planning', () => {
+  const t = newTopic(), st = stateFor(t.books), before = JSON.stringify(st);
+  I.planImport(st, { topicId: 4, sources: [src(drafts(DOC, 2))] });
+  assert.strictEqual(JSON.stringify(st), before);
+});
+
+test('an import never touches the three original books: no operation names their files, and their entries are identical', () => {
+  const t = newTopic(), { plan, state } = run(stateFor(t.books), { topicId: 4, sources: [src(drafts(DOC, 2))] });
+  plan.ops.forEach(o => assert(o.path === 'books.json' || /^chapters\/b4-/.test(o.path) || o.path === 'assets/audio-links.js', 'unexpected path ' + o.path));
+  [1, 2, 3].forEach(id => assert.strictEqual(JSON.stringify(state.books.find(b => b.id === id)), JSON.stringify(realBooks.find(b => b.id === id))));
+});
+
+/* ================= audio ================= */
+test('audio: a filled box adds, a different link replaces, an empty box changes nothing', () => {
+  const t = newTopic(), r = drafts('# A\n\na\n\n# B\n\nb\n', 1);
+  const first = run(stateFor(t.books), { topicId: 4, sources: [src(r, 'notes.md', { audio: { s1: 'https://youtu.be/abcDEF12345', s2: '   ' } })] });
+  const map1 = I.readAudio(first.state.files['assets/audio-links.js']);
+  assert.strictEqual(map1['book-4-ch-01'], 'https://youtu.be/abcDEF12345');
+  assert.strictEqual(map1['book-4-ch-02'], undefined);
+  assert.deepStrictEqual(first.plan.report.audio.added.map(a => a.id), ['book-4-ch-01']);
+  // same upload, empty box: keeps the link
+  const keep = run(first.state, { topicId: 4, sources: [src(drafts('# A\n\na\n\n# B\n\nb\n', 1), 'notes.md', { audio: { s1: '' } })] });
+  assert.strictEqual(I.readAudio(keep.state.files['assets/audio-links.js'])['book-4-ch-01'], 'https://youtu.be/abcDEF12345');
+  assert(!keep.plan.ops.some(o => o.path === 'assets/audio-links.js'));
+  // new link replaces
+  const rep = run(first.state, { topicId: 4, audio: { 'book-4-ch-01': 'https://www.youtube.com/watch?v=ZZZZZZZZZZZ' } });
+  assert.strictEqual(I.readAudio(rep.state.files['assets/audio-links.js'])['book-4-ch-01'], 'https://www.youtube.com/watch?v=ZZZZZZZZZZZ');
+  assert.deepStrictEqual(rep.plan.report.audio.replaced.map(a => a.id), ['book-4-ch-01']);
+});
+
+test('audio: the file\'s comments and the other books\' links are untouched, and Windows line endings are kept', () => {
+  const t = newTopic(), r = drafts('# A\n\na\n', 1);
+  const crlf = AUDIO.replace(/\r?\n/g, '\r\n');
+  const { state } = run(stateFor(t.books, { 'assets/audio-links.js': crlf }), { topicId: 4, sources: [src(r, 'notes.md', { audio: { s1: 'https://youtu.be/abcDEF12345' } })] });
+  const out = state.files['assets/audio-links.js'];
+  assert(/\r\n/.test(out) && !/[^\r]\n/.test(out), 'CRLF kept');
+  const before = I.readAudio(crlf), after = I.readAudio(out);
+  Object.keys(before).forEach(k => assert.strictEqual(after[k], before[k], k));
+  assert(out.startsWith(crlf.split('\r\n').slice(0, 14).join('\r\n')), 'header comment unchanged');
+});
+
+test('audio: invalid links are refused; removing a section removes its link; ignored for excluded sections', () => {
+  const t = newTopic(), r = drafts('# A\n\na\n\n# B\n\nb\n', 1);
+  const bad = I.planImport(stateFor(t.books), { topicId: 4, sources: [src(r, 'notes.md', { audio: { s1: 'https://example.com/video' } })] });
+  assert(!bad.ok && /not a YouTube link/.test(bad.blocked[0]));
+  const first = run(stateFor(t.books), { topicId: 4, sources: [src(r, 'notes.md', { audio: { s2: 'https://youtu.be/abcDEF12345' } })] });
+  const dropB = run(first.state, { topicId: 4, sources: [src(drafts('# A\n\na\n', 1))] });
+  assert.strictEqual(I.readAudio(dropB.state.files['assets/audio-links.js'])['book-4-ch-02'], undefined);
+  assert.deepStrictEqual(dropB.plan.report.audio.removed.map(a => a.id), ['book-4-ch-02']);
+  const ex = run(stateFor(t.books), { topicId: 4, sources: [Object.assign(src(r, 'notes.md', { audio: { s2: 'https://youtu.be/abcDEF12345' } }), { drafts: [r.sections[0], I.excludeDraft(r.sections[1])] })] });
+  assert(codes(ex.plan.warnings).includes('audio-ignored'));
+  assert.strictEqual(I.readAudio(ex.state.files['assets/audio-links.js'])['book-4-ch-02'], undefined);
+});
+
+/* ================= publish checks block the import ================= */
+function blockedBy(md, extraState, mutate) {
+  const t = newTopic(), r = I.splitMarkdown(md, { level: 1, fileName: 'x.md' });
+  const sources = [src(r)];
+  if (mutate) mutate(sources, r);
+  return I.planImport(Object.assign(stateFor(t.books), extraState || {}), { topicId: 4, sources });
+}
+test('an unknown [[term]] BLOCKS the import (it would fail the link check); no files are produced', () => {
+  const plan = blockedBy('# A\n\nThis uses [[definitely-not-a-term]].\n');
+  assert(!plan.ok && plan.ops.length === 0 && plan.books === null);
+  assert(/\[\[definitely-not-a-term\]\]/.test(plan.blocked.join(' ')));
+  const known = Object.keys(gloss)[0];
+  assert(blockedBy('# A\n\nFine: [[' + known + ']] and `[[code-span]]`.\n').ok, 'known terms and code spans pass');
+});
+
+test('links to chapters, books, resources or glossary entries that do not exist BLOCK the import; real ones pass', () => {
+  assert(!blockedBy('# A\n\n[x](read.html?chapter=book-1-ch-99)\n').ok);
+  assert(!blockedBy('# A\n\n[x](book.html?b=42)\n').ok);
+  assert(!blockedBy('# A\n\n[x](resource.html?resource=nope)\n').ok);
+  assert(!blockedBy('# A\n\n[x](resource.html?resource=glossary#term-not-real)\n').ok);
+  assert(!blockedBy('# A\n\nSee book-3-c12 for more.\n').ok, 'the old Book 3 id format is rejected by the link check');
+  const known = Object.keys(gloss)[0];
+  assert(blockedBy('# A\n\n[x](read.html?chapter=book-1-ch-02) [y](book.html?b=2) [z](resource.html?resource=glossary#term-' + known + ')\n').ok, 'real links pass');
+});
+
+test('a link to a section created by the same import is fine', () => {
+  assert(blockedBy('# A\n\nsee [B](read.html?chapter=book-4-ch-02)\n\n# B\n\nb\n').ok);
+});
+
+test('an excluded section is not published, so its problems do not block', () => {
+  const plan = blockedBy('# A\n\nfine\n\n# B\n\n[[definitely-not-a-term]]\n', null, (sources, r) => { sources[0].drafts = [r.sections[0], I.excludeDraft(r.sections[1])]; });
+  assert(plan.ok);
+});
+
+test('removing a section that another section links to BLOCKS the import', () => {
+  const t = newTopic(), first = run(stateFor(t.books), { topicId: 4, sources: [src(drafts('# A\n\nsee [B](read.html?chapter=book-4-ch-02)\n', 1), 'a.md'), src(drafts('# B\n\nb\n', 1), 'b.md')] });
+  const plan = I.planImport(first.state, { topicId: 4, removeSources: ['b.md'] });
+  assert(!plan.ok && /existing section "A"/.test(plan.blocked.join(' ')) && /book-4-ch-02/.test(plan.blocked.join(' ')));
+  assert(I.planImport(first.state, { topicId: 4, removeSources: ['a.md'] }).ok, 'removing the section that links is fine');
+});
+
+test('when existing sections\' text is not supplied, the plan says it could not check them', () => {
+  const t = newTopic(), first = run(stateFor(t.books), { topicId: 4, sources: [src(drafts('# A\n\na\n', 1), 'a.md')] });
+  const noText = { books: first.state.books, files: { 'assets/audio-links.js': AUDIO, 'resources/04_glossary.md': GLOSSARY, 'assets/resource-data.js': RESOURCES } };
+  const plan = I.planImport(noText, { topicId: 4, sources: [src(drafts('# B\n\nb\n', 1), 'b.md')] });
+  assert(plan.ok && codes(plan.warnings).includes('unchecked-sections'));
+});
+
+test('the split step already marks these as blocking, so the preview can show them', () => {
+  const r = I.splitMarkdown('# A\n\n[[nope-nope]]\n', { level: 1, fileName: 'x.md', glossary: gloss });
+  assert(r.warnings.some(w => w.code === 'unknown-term' && w.blocking));
+  const c = I.buildContext(realBooks, { 'assets/resource-data.js': RESOURCES, 'resources/04_glossary.md': GLOSSARY });
+  const r2 = I.splitMarkdown('# A\n\n[x](read.html?chapter=book-1-ch-99)\n', { level: 1, fileName: 'x.md', context: c });
+  assert(r2.warnings.some(w => w.code === 'broken-chapter-link' && w.blocking));
+});
+
+console.log('\n' + passed + ' passed, ' + failed.length + ' failed' + (failed.length ? ': ' + failed.join('; ') : ''));
+process.exit(failed.length ? 1 : 0);
