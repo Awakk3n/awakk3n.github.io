@@ -11,8 +11,8 @@ const go = async (page, rel) => { await page.goto(base + '/' + rel, { waitUntil:
   const bad = [];
   for (const rel of pages) { await go(page, rel); const r = await page.evaluate(() => { const t = document.querySelector('.nav-toggle'), a = document.querySelector('.nav-actions'); const links = [...document.querySelectorAll('.nav-actions .header-utility')].map(x => x.textContent.trim());
       return { closed: t && t.getAttribute('aria-expanded') === 'false', hidden: getComputedStyle(a).visibility === 'hidden', links, arrows: links.some(x => /[↗↘]/.test(x)) }; });
-    if (!(r.closed && r.hidden && r.links.includes('Search') && r.links.includes('Study desk') && !r.arrows)) bad.push(rel + ' ' + JSON.stringify(r)); }
-  check('header: collapsed by default; Search and Study desk on every page; no arrows', bad.length === 0, bad.join(' | '));
+    if (!(r.closed && r.hidden && r.links.includes('Admin') && r.links.includes('Search') && r.links.includes('Study desk') && r.links.indexOf('Admin') < r.links.indexOf('Search') && !r.arrows)) bad.push(rel + ' ' + JSON.stringify(r)); }
+  check('header: collapsed by default; Admin, Search and Study desk on every page, Admin first; no arrows', bad.length === 0, bad.join(' | '));
   await go(page, 'index.html'); await page.click('.nav-toggle'); await page.waitForTimeout(600);
   const open = await page.evaluate(() => ({ expanded: document.querySelector('.nav-toggle').getAttribute('aria-expanded'), vis: getComputedStyle(document.querySelector('.nav-actions')).visibility, right: Math.round(document.querySelector('.nav-actions').getBoundingClientRect().right), vw: innerWidth }));
   check('header: the chevron opens the tools, which stay inside the window', open.expanded === 'true' && open.vis === 'visible' && open.right <= open.vw, JSON.stringify(open));
@@ -21,7 +21,7 @@ const go = async (page, rel) => { await page.goto(base + '/' + rel, { waitUntil:
   // ---- home: the hero no longer carries the two buttons; the footer no longer repeats the header's links
   await go(page, 'index.html');
   check('home: hero has no "Explore the collection" / "Search all content"', await page.evaluate(() => !/Explore the collection|Search all content/.test(document.querySelector('.hero').textContent) && !document.querySelector('.hero .hero-actions')));
-  check('footer: one link (Privacy), not a second copy of the header', await page.evaluate(() => [...document.querySelectorAll('.footer-nav a')].map(a => a.textContent.trim()).join('|') === 'Privacy & YouTube'));
+  check('footer: Privacy and a small Admin link, not a second copy of the header', await page.evaluate(() => [...document.querySelectorAll('.footer-nav a')].map(a => a.textContent.trim()).join('|') === 'Privacy & YouTube|Admin'));
   check('home: the library note is gone, replaced by a status line and a random-chapter button', await page.evaluate(() => !document.querySelector('.library-search-explainer') && /read/.test(document.querySelector('#search-status').textContent) && !!document.querySelector('#random-chapter')));
   await page.click('#random-chapter'); await page.waitForURL(/read\.html\?chapter=book-\d-ch-\d\d/, { timeout: 8000 }).catch(() => {}); check('home: "Random unread chapter" opens a chapter', /read\.html\?chapter=book-\d-ch-\d\d/.test(page.url()), page.url().replace(base, ''));
   // ---- back button: one label everywhere, and it really goes back
@@ -59,5 +59,5 @@ const go = async (page, rel) => { await page.goto(base + '/' + rel, { waitUntil:
   const pb = await pp.evaluate(() => { const bar = document.querySelector('.action-bar').getBoundingClientRect(), bs = [...document.querySelectorAll('.action-bar > button')].map(x => x.getBoundingClientRect()); return { left: Math.round(bar.left), right: Math.round(bar.right), widths: bs.map(x => Math.round(x.width)), over: document.documentElement.scrollWidth - document.documentElement.clientWidth }; });
   check('actions (phone): four equal columns inside the screen', pb.left >= 0 && pb.right <= 390 && Math.max(...pb.widths) - Math.min(...pb.widths) <= 2 && pb.over === 0, JSON.stringify(pb));
   await pp.click('.nav-toggle'); await pp.waitForTimeout(600); const pnl = await pp.evaluate(() => { const r = document.querySelector('.nav-actions').getBoundingClientRect(); return { l: Math.round(r.left), r: Math.round(r.right), vw: innerWidth, links: [...document.querySelectorAll('.nav-actions .header-utility')].map(a => a.textContent.trim()).join('|') }; });
-  check('header (phone): the panel shows Search and Study desk and fits the screen', pnl.l >= 0 && pnl.r <= pnl.vw && /Search\|Study desk/.test(pnl.links), JSON.stringify(pnl));
+  check('header (phone): the panel shows Admin, Search and Study desk and fits the screen', pnl.l >= 0 && pnl.r <= pnl.vw && /Admin\|Search\|Study desk/.test(pnl.links), JSON.stringify(pnl));
   console.log('page errors:', errs.length ? errs.join(' | ') : 'none'); await b.close(); console.log(failed ? failed + ' FAILED' : 'all behaviour checks passed'); process.exit(failed ? 1 : 0); })();

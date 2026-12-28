@@ -748,5 +748,185 @@ test('replaces guess: two different files kept whole are never guessed to be the
   assert.deepStrictEqual([I.suggestReplaces(topic, 'one-final.md', same).replaces, I.suggestReplaces(topic, 'one-final.md', same).how], ['one.md', 'headings']);
 });
 
+/* ================= Stage 1 of "manage": delete topic / section, edit details, remove a link, undo ================= */
+const PUB = '\n\nPublished from the admin page.';
+const RET = 'retired-topics.json';
+const withPaths = st => Object.assign({}, st, { paths: Object.keys(st.files).concat(['chapters/b4-00-complete-book.part-001.md', 'chapters/b4-00-complete-book.part-001.content.js']) });
+function topicWith(text, level, name, title) {            // a topic 4 holding one imported file
+  const t = newTopic(realBooks, title || 'Topic four');
+  return run(stateFor(t.books), { topicId: 4, sources: [src(I.splitMarkdown(text, { level, fileName: name || 'notes.md' }), name || 'notes.md')] });
+}
+const idsOf = (books, id) => regularOf(books, id).map(c => c.id);
+
+test('delete a topic: lists every section, file and audio link; the original books are refused', () => {
+  const s1 = topicWith(NOTES, 2), books = s1.state.books, ch = regularOf(books, 4);
+  const withAudio = Object.assign({}, s1.state, { files: Object.assign({}, s1.state.files, { 'assets/audio-links.js': I.updateAudioLinks(s1.state.files['assets/audio-links.js'], { set: { [ch[1].id]: 'https://youtu.be/abcdefghijk' } }) }) });
+  const p = I.planDeleteTopic(withPaths(withAudio), 4);
+  assert(p.ok, p.blocked.join()); assert.strictEqual(p.kind, 'delete-topic');
+  assert.deepStrictEqual(p.report.removed.map(r => r.title), ['Alpha', 'Beta', 'Gamma', 'Delta']);
+  assert.strictEqual(p.report.audio.removed.length, 1);
+  const del = p.ops.filter(o => o.delete).map(o => o.path);
+  ch.forEach(c => assert(del.includes(c.file), 'deletes ' + c.file));
+  assert(del.includes('chapters/b4-00-complete-book.part-001.md'), 'the generated complete-book pieces go too');
+  assert(p.fileCount >= 5);
+  const after = JSON.parse(p.ops.find(o => o.path === 'books.json').content);
+  assert.deepStrictEqual(after, realBooks, 'only the three original books are left, unchanged');
+  assert(!/book-4-ch-02/.test(p.ops.find(o => o.path === 'assets/audio-links.js').content), 'its audio link is gone');
+  [1, 2, 3].forEach(id => { const r = I.planDeleteTopic({ books: allBooks }, id); assert(!r.ok && r.ops.length === 0 && /original books/.test(r.blocked.join()), 'book ' + id); });
+  assert(!I.planDeleteTopic(s1.state, 99).ok);
+});
+
+test('delete a topic: its number is never given out again', () => {
+  const s1 = topicWith(NOTES, 2), p = I.planDeleteTopic(s1.state, 4);
+  const files = I.applyOps(s1.state.files, p.ops);
+  assert.deepStrictEqual(I.readRetired(files[RET]), [4]);
+  const next = I.planNewTopic({ books: p.books, files }, { title: 'Another' }, [src(drafts(DOC, 2), 'a.md')], {});
+  assert(next.ok && next.topic.id === 5, 'a new topic is number 5, not 4');
+  assert(next.ops.some(o => /^chapters\/b5-01-/.test(o.path)) && !next.ops.some(o => /^chapters\/b4-/.test(o.path)));
+  // delete that one too and the next is 6; retired accumulates
+  const files2 = I.applyOps(files, next.ops), p2 = I.planDeleteTopic({ books: next.books, files: files2 }, 5);
+  assert.deepStrictEqual(I.readRetired(I.applyOps(files2, p2.ops)[RET]), [4, 5]);
+  assert.strictEqual(I.createTopic(p2.books, { title: 'x' }, [4, 5]).topic.id, 6);
+  assert.strictEqual(I.createTopic(realBooks, { title: 'x' }, []).topic.id, 4, 'with nothing retired the numbering is unchanged');
+  assert.deepStrictEqual(I.readRetired('not json'), []); assert.deepStrictEqual(I.readRetired(null), []);
+});
+
+test('delete a topic: blocked while another topic links into it', () => {
+  const s1 = topicWith(NOTES, 2), second = I.planNewTopic(s1.state, { title: 'Second' }, [src(drafts('# Linker\n\nSee [alpha](read.html?chapter=book-4-ch-01).\n', 1), 'l.md')], {});
+  assert(second.ok, second.blocked.join());
+  const st = { books: second.books, files: I.applyOps(s1.state.files, second.ops) };
+  const p = I.planDeleteTopic(st, 4);
+  assert(!p.ok && p.ops.length === 0 && /Linker/.test(p.blocked.join()) && /would break/.test(p.blocked.join()));
+  assert(I.planDeleteTopic(st, 5).ok, 'the topic that only links outwards can be deleted');
+});
+
+test('delete one section: it goes without a re-upload, its id is not reused, and a re-upload keeps it deleted', () => {
+  const s1 = topicWith(NOTES, 2), ch = regularOf(s1.state.books, 4), beta = ch.find(c => c.title === 'Beta');
+  const withAudio = Object.assign({}, s1.state, { files: Object.assign({}, s1.state.files, { 'assets/audio-links.js': I.updateAudioLinks(s1.state.files['assets/audio-links.js'], { set: { [beta.id]: 'https://youtu.be/abcdefghijk' } }) }) });
+  const p = I.planImport(withPaths(withAudio), { topicId: 4, deleteSections: [beta.id] });
+  assert(p.ok, p.blocked.join()); assert.deepStrictEqual(p.report.removed.map(r => r.title), ['Beta']);
+  assert(p.ops.some(o => o.delete && o.path === beta.file) && p.report.audio.removed.length === 1);
+  const s2 = { books: p.books, files: I.applyOps(withAudio.files, p.ops) };
+  assert.deepStrictEqual(regularOf(s2.books, 4).map(c => c.title), ['Alpha', 'Gamma', 'Delta']);
+  assert.deepStrictEqual(regularOf(s2.books, 4).map(c => c.label), ['01', '02', '03'], 'numbers close up, ids stay');
+  assert(s2.books.find(b => b.id === 4).sources['notes.md'].excluded.includes('Beta'), 'remembered as left out');
+  // re-upload the same (edited) file: Beta stays deleted, the rest is unchanged, no new ids
+  const u = upload(s2, NOTES.replace('Alpha text.', 'Alpha edited.'), 'notes.md', 2);
+  assert(u.kept.notes.some(n => n.kind === 'exclude' && n.title === 'Beta'));
+  const s3 = run(s2, { topicId: 4, sources: [u.source] });
+  assert.deepStrictEqual(regularOf(s3.state.books, 4).map(c => c.title), ['Alpha', 'Gamma', 'Delta']);
+  assert.strictEqual(s3.plan.report.added.length, 0);
+  // a brand-new section never gets the deleted id
+  const s4 = run(s3.state, { topicId: 4, sources: [src(drafts('# Fresh\n\nnew\n', 1, 'fresh.md'), 'fresh.md')] });
+  assert.strictEqual(regularOf(s4.state.books, 4).slice(-1)[0].id, 'book-4-ch-05');
+});
+
+test('delete sections: a merged one remembers all its headings; deleting every section of a file keeps the file out', () => {
+  const t = newTopic(), all = I.splitMarkdown(NOTES, { level: 2, fileName: 'notes.md' }).sections;
+  const s1 = run(stateFor(t.books), { topicId: 4, sources: [{ name: 'notes.md', level: 2, drafts: [all[0], I.mergeDrafts([all[1], all[2]], 'BG'), all[3]] }] });
+  const merged = regularOf(s1.state.books, 4).find(c => c.title === 'BG');
+  const p = run(s1.state, { topicId: 4, deleteSections: [merged.id] });
+  assert.deepStrictEqual(p.state.books.find(b => b.id === 4).sources['notes.md'].excluded, ['Beta', 'Gamma']);
+  const u = upload(p.state, NOTES, 'notes.md', 2);
+  assert.deepStrictEqual(u.kept.drafts.filter(d => d.excluded).map(d => d.title), ['Beta', 'Gamma']);
+  const everything = run(p.state, { topicId: 4, deleteSections: regularOf(p.state.books, 4).map(c => c.id) });
+  assert.strictEqual(regularOf(everything.state.books, 4).length, 0); assert(everything.plan.warnings.some(w => w.code === 'topic-empty'));
+  const again = upload(everything.state, NOTES, 'notes.md', 2);
+  assert(again.kept.drafts.every(d => d.excluded), 'every heading stays deleted after the file is uploaded again');
+});
+
+test('delete a section: unknown ids and "delete + upload the same file" are blocked', () => {
+  const s1 = topicWith(NOTES, 2), alpha = regularOf(s1.state.books, 4)[0];
+  assert(!I.planImport(s1.state, { topicId: 4, deleteSections: ['book-4-ch-77'] }).ok);
+  const p = I.planImport(s1.state, { topicId: 4, deleteSections: [alpha.id], sources: [src(I.splitMarkdown(NOTES, { level: 2, fileName: 'notes.md' }))] });
+  assert(!p.ok && /same publish/.test(p.blocked.join()));
+  assert(!I.planImport({ books: allBooks }, { topicId: 1, deleteSections: ['book-1-ch-01'] }).ok, 'the originals cannot lose sections');
+});
+
+test('edit a topic\'s title, tagline and description: only books.json changes, ids and numbers stay', () => {
+  const s1 = topicWith(NOTES, 2), before = s1.state.books.find(b => b.id === 4);
+  const p = I.planImport(s1.state, { topicId: 4, topicEdit: { title: '  New title ', tagline: 'New tagline', description: 'New description' } });
+  assert(p.ok, p.blocked.join()); assert.deepStrictEqual(p.ops.map(o => o.path), ['books.json']);
+  const t = p.books.find(b => b.id === 4);
+  assert.deepStrictEqual([t.title, t.tagline, t.subtitle, t.description], ['New title', 'New tagline', 'New tagline', 'New description']);
+  assert.strictEqual(t.chapters[0].title, 'Complete Book — New title');
+  assert.deepStrictEqual(t.chapters.map(c => c.id), before.chapters.map(c => c.id)); assert.strictEqual(t.id, 4); assert.strictEqual(t.slug, 'book-4'); assert.strictEqual(t.nextSection, before.nextSection);
+  assert.deepStrictEqual(p.report.details.map(d => d.field), ['title', 'tagline', 'description']);
+  assert.strictEqual(I.planImport(s1.state, { topicId: 4, topicEdit: { title: 'Topic four', tagline: 'A tagline', description: 'A description' } }).report.details.length, 0, 'unchanged text is not a change');
+  const only = I.planImport(s1.state, { topicId: 4, topicEdit: { tagline: 'Only this' } });
+  assert.deepStrictEqual(only.report.details.map(d => d.field), ['tagline']); assert.strictEqual(only.books.find(b => b.id === 4).title, 'Topic four');
+  assert(!I.planImport(s1.state, { topicId: 4, topicEdit: { title: '   ' } }).ok);
+  assert(!I.planImport(s1.state, { topicId: 4, topicEdit: { title: 'x'.repeat(121) } }).ok);
+  assert(!I.planImport({ books: allBooks }, { topicId: 2, topicEdit: { title: 'Hacked' } }).ok, 'an original book cannot be renamed');
+});
+
+test('remove a YouTube link without deleting the section; an empty box still changes nothing', () => {
+  const s1 = topicWith(NOTES, 2), ch = regularOf(s1.state.books, 4);
+  const withAudio = run(s1.state, { topicId: 4, audio: { [ch[0].id]: 'https://youtu.be/abcdefghijk', [ch[1].id]: 'https://youtu.be/bbbbbbbbbbb' } });
+  assert(I.readAudio(withAudio.state.files['assets/audio-links.js'])[ch[0].id]);
+  const p = run(withAudio.state, { topicId: 4, removeAudio: [ch[0].id] });
+  const left = I.readAudio(p.state.files['assets/audio-links.js']);
+  assert(!left[ch[0].id] && left[ch[1].id], 'only that link is gone'); assert.strictEqual(regularOf(p.state.books, 4).length, 4, 'the section stays');
+  assert.deepStrictEqual(p.plan.report.audio.removed.map(a => a.id), [ch[0].id]); assert.deepStrictEqual(p.plan.ops.map(o => o.path).sort(), ['assets/audio-links.js', 'books.json']);
+  assert(!p.plan.ops.some(o => /^chapters\//.test(o.path)), 'no section file is touched');
+  const empty = run(withAudio.state, { topicId: 4, audio: { [ch[1].id]: '' } });
+  assert.strictEqual(empty.plan.report.audio.removed.length + empty.plan.report.audio.added.length + empty.plan.report.audio.replaced.length, 0);
+  assert(I.planImport(withAudio.state, { topicId: 4, removeAudio: [ch[3].id] }).warnings.some(w => w.code === 'no-link-to-remove'));
+  assert(!I.planImport(withAudio.state, { topicId: 4, audio: { [ch[1].id]: 'https://youtu.be/ccccccccccc' }, removeAudio: [ch[1].id] }).ok, 'set and remove together is refused');
+});
+
+/* ---- undo ---- */
+function afterWithMessage(prevState, plan, extraFiles) {
+  return { books: plan.books, files: I.applyOps(prevState.files, plan.ops) };
+}
+const asHead = (st, message) => ({ message: message || 'Admin: something' + PUB, parents: ['p1'], books: st.books, retired: st.files[RET] == null ? null : st.files[RET] });
+const asPrev = st => ({ books: st.books, retired: st.files[RET] == null ? null : st.files[RET] });
+
+test('undo: a publish that created a topic is reversed, and that topic number is never used again', () => {
+  const before = stateFor(realBooks), plan = I.planNewTopic(before, { title: 'Oops' }, [src(drafts(DOC, 2), 'a.md')], {});
+  const after = afterWithMessage(before, plan);
+  const u = I.planUndo({ head: asHead(after), prev: asPrev(before) });
+  assert(u.ok, u.blocked.join()); assert.deepStrictEqual(u.report.topicsAdded.map(t => t.title), ['Oops']);
+  assert.deepStrictEqual(u.books, realBooks); assert.deepStrictEqual(u.retired, [4]);
+  const files = Object.assign({}, before.files, { [RET]: u.ops.find(o => o.path === RET).content, 'books.json': u.ops.find(o => o.path === 'books.json').content });
+  const again = I.planNewTopic({ books: u.books, files }, { title: 'Second try' }, [src(drafts(DOC, 2), 'a.md')], {});
+  assert(again.ok && again.topic.id === 5, 'the next topic is 5');
+});
+
+test('undo: sections added by a publish are removed, and their numbers stay used', () => {
+  const s1 = topicWith(NOTES, 2), plan = I.planImport(s1.state, { topicId: 4, sources: [src(drafts('# Fresh\n\nnew text\n', 1, 'fresh.md'), 'fresh.md')] });
+  const after = afterWithMessage(s1.state, plan);
+  assert.strictEqual(regularOf(after.books, 4).slice(-1)[0].id, 'book-4-ch-05');
+  const u = I.planUndo({ head: asHead(after), prev: asPrev(s1.state) });
+  assert(u.ok, u.blocked.join()); assert.deepStrictEqual(u.report.sectionsAdded.map(s => s.title), ['Fresh']);
+  assert.deepStrictEqual(idsOf(u.books, 4), idsOf(s1.state.books, 4), 'the section is gone again');
+  assert.strictEqual(u.books.find(b => b.id === 4).nextSection, 6, 'but 05 is remembered as used');
+  const next = I.planImport({ books: u.books, files: s1.state.files }, { topicId: 4, sources: [src(drafts('# Later\n\nmore\n', 1, 'later.md'), 'later.md')] });
+  assert.strictEqual(next.report.added[0].id, 'book-4-ch-06', 'the next section is 06');
+  assert(!u.ops.some(o => /^chapters\//.test(o.path)), 'only the two bookkeeping files are patched; the rest comes from the previous commit\'s tree');
+});
+
+test('undo: a topic deletion is reversed (the topic returns and its number is no longer retired); details edits are reversed', () => {
+  const s1 = topicWith(NOTES, 2), del = I.planDeleteTopic(s1.state, 4), afterDel = { books: del.books, files: I.applyOps(s1.state.files, del.ops) };
+  const u = I.planUndo({ head: asHead(afterDel), prev: asPrev(s1.state) });
+  assert(u.ok, u.blocked.join()); assert.deepStrictEqual(u.report.topicsRemoved.map(t => t.title), ['Topic four']);
+  assert.deepStrictEqual(u.retired, []); assert.deepStrictEqual(u.books, s1.state.books);
+  const ed = I.planImport(s1.state, { topicId: 4, topicEdit: { title: 'Renamed' } }), afterEd = { books: ed.books, files: s1.state.files };
+  const u2 = I.planUndo({ head: asHead(afterEd), prev: asPrev(s1.state) });
+  assert.strictEqual(u2.books.find(b => b.id === 4).title, 'Topic four'); assert.deepStrictEqual(u2.report.details.map(d => d.field), ['title']);
+});
+
+test('undo is refused unless the latest commit is an admin publish', () => {
+  const s1 = topicWith(NOTES, 2), plan = I.planNewTopic(stateFor(realBooks), { title: 'X' }, [src(drafts(DOC, 2), 'a.md')], {}), after = afterWithMessage(stateFor(realBooks), plan);
+  const tryIt = h => I.planUndo({ head: Object.assign(asHead(after), h), prev: asPrev(stateFor(realBooks)) });
+  assert(!tryIt({ message: 'Fix a typo' }).ok && /not made by the admin page/.test(tryIt({ message: 'Fix a typo' }).blocked.join()));
+  assert(!tryIt({ message: 'Admin: undo' + '\n\nUndone from the admin page.' }).ok && /already an undo/.test(tryIt({ message: 'Admin: undo\n\nUndone from the admin page.' }).blocked.join()));
+  assert(!tryIt({ parents: ['a', 'b'] }).ok, 'a merge commit');
+  assert(!tryIt({ parents: [] }).ok);
+  const tampered = JSON.parse(JSON.stringify(after.books)); tampered[0].title = 'Changed original';
+  assert(!tryIt({ books: tampered }).ok && /original books differ/.test(tryIt({ books: tampered }).blocked.join()));
+  assert(I.isAdminPublish('Admin: new topic "Google APM Prep" (1 new)\n\n+ book-4-ch-01 x\n\nPublished from the admin page.') && !I.isAdminPublish('Published from the admin page. Really not.'));
+});
+
 console.log('\n' + passed + ' passed, ' + failed.length + ' failed' + (failed.length ? ': ' + failed.join('; ') : ''));
 process.exit(failed.length ? 1 : 0);

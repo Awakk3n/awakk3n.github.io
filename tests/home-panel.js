@@ -14,7 +14,8 @@ function fakeTopic(id) {
 
 (async () => {
   // however many real topics the site has now, the test adds 0, 1 and 2 extra ones in the browser
-  const lib = await (await fetch(base + '/books.json')).json();
+  // the books the page itself shows: assets/library-data.js (books.json may hold topics that are only built on deploy)
+  const lib = new Function('window', (await (await fetch(base + '/assets/library-data.js')).text()) + '; return window.FIELD_BOOKS;')({});
   const visible = lib.filter(b => b.chapters.some(c => c.kind !== 'full-book'));
   const BASE_TOPICS = visible.length, BASE_CHAPTERS = visible.reduce((n, b) => n + b.chapters.filter(c => c.kind !== 'full-book').length, 0);
   FIRST_FAKE_ID = lib.reduce((m, b) => Math.max(m, b.id), 0) + 1;

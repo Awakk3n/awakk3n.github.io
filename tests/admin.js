@@ -10,8 +10,10 @@ const TOKEN = 'github_pat_TESTTOKEN_do_not_leak_0123456789';
 
 const read = p => fs.readFileSync(path.join(root, p), 'utf8').replace(/\r\n/g, '\n');
 function liveFiles() {          // the real site's files, as a repository snapshot (original chapters are empty placeholders: the admin page never reads them)
-  const files = {}; ['books.json', 'assets/audio-links.js', 'resources/04_glossary.md', 'assets/resource-data.js'].forEach(p => { files[p] = read(p); });
-  JSON.parse(files['books.json']).forEach(b => b.chapters.forEach(c => { if (c.kind !== 'full-book') { files[c.file] = ''; if (c.contentFile) files[c.contentFile] = ''; } }));
+  const files = {}; ['assets/audio-links.js', 'resources/04_glossary.md', 'assets/resource-data.js'].forEach(p => { files[p] = read(p); });
+  // only the three original books: topics added later on the real site must not change what these tests expect
+  const originals = JSON.parse(read('books.json')).filter(b => !b.managed); files['books.json'] = JSON.stringify(originals, null, 2) + '\n';
+  originals.forEach(b => b.chapters.forEach(c => { if (c.kind !== 'full-book') { files[c.file] = ''; if (c.contentFile) files[c.contentFile] = ''; } }));
   return files;
 }
 const NOTES = ['# Notes', '', '## Alpha', '', 'Alpha text.', '', '## Beta', '', 'Beta text.', '', '## Gamma', '', 'Gamma text.', '', '## Delta', '', 'Delta text.', ''].join('\n');
@@ -213,6 +215,126 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
     const calls = gh.log.length; await page.waitForTimeout(300);
     check(gh.log.length === calls, 'after logging out the page makes no more requests');
     check(gh.log.every(r => !r.body || !r.body.force), 'overall: not one request in the session had force set');
+    await s.ctx.close();
+  }
+
+  /* ============ managing what is already published: details, delete, remove link, undo ============ */
+  {
+    const I = require(path.join(root, 'assets', 'import-core.js'));
+    const seed = () => {                      // a repository that already holds one topic made with the admin page (number 4), with an audio link on Alpha
+      const files = liveFiles(), books = JSON.parse(files['books.json']);
+      const split = I.splitMarkdown(NOTES, { level: 2, fileName: 'notes.md' });
+      const plan = I.planNewTopic({ books, files }, { title: 'Seeded topic', tagline: 'Seed tagline', description: 'Seed description' }, [{ name: 'notes.md', level: 2, drafts: split.sections, unpublished: split.unpublished, warnings: split.warnings }], {});
+      const out = I.applyOps(files, plan.ops); const alpha = plan.books.find(b => b.id === 4).chapters.find(c => c.title === 'Alpha');
+      out['assets/audio-links.js'] = I.updateAudioLinks(out['assets/audio-links.js'], { set: { [alpha.id]: 'https://youtu.be/abcdefghijk' } });
+      return out;
+    };
+    const s = await newSession(browser, { files: seed() }), { page, gh } = s;
+    await signIn(s);
+    check(await page.inputValue('#topic') === '4', 'a topic made earlier is selected after sign-in');
+    const bookOf = () => JSON.parse(gh.headFiles()['books.json']).find(b => b.id === 4);
+    const idsNow = () => bookOf().chapters.map(c => c.id).join();
+    const beforeIds = idsNow();
+
+    /* ---- edit title, tagline and description ---- */
+    await page.click('#details-box summary');
+    await page.fill('#td-title', 'A better title'); await page.fill('#td-tagline', 'A better tagline'); await page.fill('#td-desc', 'A better description'); await page.press('#td-desc', 'Tab');
+    check(/Topic details/.test(await text(page, '#panel-publish')) && /A better tagline/.test(await text(page, '#panel-publish')), 'the preview lists the changed details');
+    let c0 = Object.keys(gh.commits).length;
+    await publishNow(page); await waitBuild(page, /deployed/);
+    let t = bookOf();
+    check(Object.keys(gh.commits).length === c0 + 1 && t.title === 'A better title' && t.tagline === 'A better tagline' && t.subtitle === 'A better tagline' && t.description === 'A better description', 'details are published in one commit');
+    check(idsNow() === beforeIds && t.id === 4, 'ids and the topic number are unchanged');
+    check(t.chapters[0].title === 'Complete Book — A better title', 'the "Complete Book" entry follows the new title');
+    await page.click('#again'); await page.waitForSelector('#topic');
+    check((await page.locator('#topic option:checked').innerText()).startsWith('A better title'), 'the topic list shows the new title');
+
+    /* ---- remove a YouTube link, keep the section ---- */
+    await page.click('#sections-box summary');
+    check(await page.locator('input[aria-label="Delete the section Alpha"]').count() === 1, 'every section has a Delete box');
+    await page.check('input[aria-label="Remove the link of Alpha"]');
+    check(/audio link of "Alpha"/.test(await text(page, '#removal-list')), 'removing a link is listed in the box that needs a tick');
+    check(await page.locator('#publish').isDisabled(), 'Publish is disabled until the removal is confirmed');
+    await publishNow(page); await waitBuild(page, /deployed/);
+    check(!/book-4-ch-01/.test(gh.headFiles()['assets/audio-links.js']) && bookOf().chapters.some(c => c.title === 'Alpha'), 'the link is gone and the section is still there');
+    await page.click('#again'); await page.waitForSelector('#topic');
+
+    /* ---- delete one section; it stays deleted on re-upload ---- */
+    await page.click('#sections-box summary');
+    await page.check('input[aria-label="Delete the section Beta"]');
+    check(/Beta/.test(await text(page, '#removal-list')) && await page.locator('#publish').isDisabled(), 'deleting a section lists it and needs the tick');
+    const betaFile = bookOf().chapters.find(c => c.title === 'Beta').file;
+    await publishNow(page); await waitBuild(page, /deployed/);
+    check(!bookOf().chapters.some(c => c.title === 'Beta') && gh.headFiles()[betaFile] === undefined, 'the section and its file are gone');
+    check(bookOf().sources['notes.md'].excluded.includes('Beta'), 'it is remembered as left out');
+    await page.click('#again'); await page.waitForSelector('#topic');
+    await upload(page, 'notes.md', NOTES.replace('Alpha text.', 'Alpha text, edited.'));
+    check(/"Beta" stays removed/.test(await text(page, '[data-upload="notes.md"]')), 'uploading the file again says that Beta stays removed');
+    const st2 = await stats(page);
+    check(st2.new === 0 && st2.removed === 0, 're-upload: nothing new, nothing removed, Beta does not come back');
+    await publishNow(page); await waitBuild(page, /deployed/);
+    check(!bookOf().chapters.some(c => c.title === 'Beta'), 'after the re-upload Beta is still gone');
+    await page.click('#again'); await page.waitForSelector('#topic');
+
+    /* ---- undo the latest publish; numbers are never reused ---- */
+    await upload(page, 'fresh.md', '# Fresh\n\nFresh text.\n');
+    await publishNow(page); await waitBuild(page, /deployed/);
+    const freshId = bookOf().chapters.find(c => c.title === 'Fresh').id;
+    await page.click('#again'); await page.waitForSelector('#topic');
+    check(await page.locator('#undo-subject').count() === 1 && /Admin: update/.test(await text(page, '#undo-subject')), 'after a publish, "Undo last publish" names that commit');
+    await page.click('#undo-check'); await page.waitForSelector('#undo-plan');
+    check(/Remove these sections/.test(await text(page, '#undo-plan')) && /Fresh/.test(await text(page, '#undo-plan')) && /never given out again/.test(await text(page, '#undo-plan')), 'it lists exactly what the undo removes, and says numbers are not reused');
+    check(await page.locator('#undo-go').isDisabled(), 'the undo needs a tick');
+    await page.check('#ok-undo'); c0 = Object.keys(gh.commits).length;
+    await page.click('#undo-go'); await waitBuild(page, /deployed/);
+    check(Object.keys(gh.commits).length === c0 + 1 && /Undone from the admin page\.$/.test(gh.commits[gh.head()].message) && gh.commits[gh.head()].parents.length === 1, 'the undo is one new commit on top (no rewriting)');
+    check(!bookOf().chapters.some(c => c.title === 'Fresh') && Object.keys(gh.headFiles()).every(p => !/b4-.*fresh/.test(p)), 'the section is gone again');
+    check(gh.log.filter(r => r.method === 'PATCH').every(r => r.body.force === false), 'the undo never forced anything');
+    await page.click('#again'); await page.waitForSelector('#topic');
+    check(await page.locator('#undo-none').count() === 1 && await page.locator('#undo-check').count() === 0, 'an undo cannot itself be undone');
+    await upload(page, 'fresh.md', '# Fresh\n\nFresh text.\n'); await publishNow(page); await waitBuild(page, /deployed/);
+    const freshAgain = bookOf().chapters.find(c => c.title === 'Fresh').id;
+    check(freshAgain !== freshId && Number(freshAgain.slice(-2)) > Number(freshId.slice(-2)), 'the undone section\'s number is not handed out again (' + freshId + ' then ' + freshAgain + ')');
+    await page.click('#again'); await page.waitForSelector('#topic');
+    gh.pushOther(); await page.reload(); await page.fill('#repo', 'me/site'); await page.fill('#token', TOKEN); await page.click('button[type=submit]'); await page.waitForSelector('#topic');
+    check(await page.locator('#undo-none').count() === 1 && /not a publish from this page/.test(await text(page, '#undo-none')), 'once anything else is committed, there is nothing to undo');
+
+    /* ---- delete a whole topic ---- */
+    await page.click('#details-box summary'); await page.click('#delete-topic'); await page.waitForSelector('#delete-panel');
+    check(/Alpha/.test(await text(page, '#delete-list')) && /files in the repository/.test(await text(page, '#delete-list')) && /never used again/.test(await text(page, '#delete-panel')), 'the delete panel lists what goes and says the number is retired');
+    check(await page.locator('#delete-confirm').isDisabled(), 'the Delete button starts disabled');
+    await page.check('#ok-delete'); await page.fill('#delete-title', 'wrong title');
+    check(await page.locator('#delete-confirm').isDisabled(), 'ticking the box is not enough, the title must be typed');
+    await page.fill('#delete-title', 'A better title');
+    check(await page.locator('#delete-confirm').isEnabled(), 'box ticked and title typed: Delete is enabled');
+    c0 = Object.keys(gh.commits).length;
+    await page.click('#delete-confirm'); await waitBuild(page, /deployed/);
+    const head = gh.headFiles(), after = JSON.parse(head['books.json']);
+    check(Object.keys(gh.commits).length === c0 + 1 && after.length === 3 && JSON.stringify(after) === JSON.stringify(JSON.parse(liveFiles()['books.json'])), 'one commit deletes the topic: only the three original books remain, unchanged');
+    check(Object.keys(head).every(p => !/^chapters\/b4-/.test(p)) && !/book-4-ch/.test(head['assets/audio-links.js']), 'all its files and audio links are gone');
+    check(JSON.parse(head['retired-topics.json']).retired.join() === '4', 'its number is recorded as retired');
+    await page.click('#again'); await page.waitForSelector('#topic');
+    check(await page.locator('#topic option[value="4"]').count() === 0, 'the topic is no longer in the list');
+    await page.selectOption('#topic', 'new'); await page.fill('#nt-title', 'After the delete'); await page.press('#nt-title', 'Tab');
+    await upload(page, 'n.md', '# N\n\nText.\n'); await publishNow(page); await waitBuild(page, /deployed/);
+    const made = JSON.parse(gh.headFiles()['books.json']).pop();
+    check(made.id === 5 && made.title === 'After the delete' && Object.keys(gh.headFiles()).some(p => /^chapters\/b5-01-/.test(p)) && Object.keys(gh.headFiles()).every(p => !/^chapters\/b4-/.test(p)), 'the next topic is number 5: the deleted number 4 is not reused');
+    check(s.errors.length === 0, 'managing session: no unexpected console errors' + (s.errors.length ? ': ' + s.errors.join(' | ') : ''));
+    await s.ctx.close();
+  }
+
+  /* ============ the Admin links on the public pages ============ */
+  {
+    const s = await newSession(browser); const { page } = s;
+    await page.goto(base + '/index.html');
+    const header = await page.locator('.nav-actions .header-utility').evaluateAll(els => els.map(e => e.textContent));      // the header tools are folded away until the chevron is pressed
+    check(header.join('|') === 'Admin|Search|Study desk', 'the header reads Admin, Search, Study desk: ' + header.join('|'));
+    await page.click('.nav-toggle');
+    check(await page.locator('.nav-actions .header-utility').first().isVisible() && (await page.locator('.nav-actions .header-utility').first().innerText()) === 'Admin', 'opening the header shows Admin first');
+    const foot = page.locator('.site-footer .footer-nav a', { hasText: 'Admin' });
+    check(await foot.count() === 1 && await foot.getAttribute('href') === 'admin.html', 'the footer has a small Admin link');
+    await foot.click(); await page.waitForSelector('#repo');
+    check(page.url().endsWith('/admin.html'), 'the footer link opens the admin page');
     await s.ctx.close();
   }
 

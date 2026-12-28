@@ -139,14 +139,14 @@
     else if (systemQuery.addListener) systemQuery.addListener(followSystem);
   }
 
-  /* ---- The header's tools (Search, Study desk, theme, text size) sit behind one chevron, collapsed by default ---- */
+  /* ---- The header's tools (Admin, Search, Study desk, theme, text size) sit behind one chevron, collapsed by default ---- */
   $$('.topbar').forEach(function (bar) {
     var toggle = $('.nav-toggle', bar), tools = $('.nav-actions', bar);
     if (!toggle || !tools) return;
     function setOpen(open, returnFocus) {
       bar.classList.toggle('nav-open', open);
       toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-      toggle.setAttribute('aria-label', open ? 'Hide Search, Study desk and display options' : 'Show Search, Study desk and display options');
+      toggle.setAttribute('aria-label', open ? 'Hide Admin, Search, Study desk and display options' : 'Show Admin, Search, Study desk and display options');
       if (!open && returnFocus) toggle.focus();
     }
     toggle.addEventListener('click', function () { setOpen(!bar.classList.contains('nav-open')); });
