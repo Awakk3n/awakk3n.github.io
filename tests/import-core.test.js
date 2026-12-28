@@ -603,5 +603,150 @@ test('split level: suggested from the file; the topic remembers the one used las
   assert.strictEqual(I.topicFiles(s1.state.books.find(b => b.id === 4))[0].level, 2);
 });
 
+/* ================= fixes after review: synthetic / "(" headings keep their rename; <tags> stay in titles ================= */
+const INTRO = ['Some opening words before any heading.', '', '## Alpha', '', 'Alpha text.', '', '## (Optional) Setup', '', 'Setup text.', '', '## Omega', '', 'Omega text.', ''].join('\n');
+const sectionsOf = (text, level, name) => I.splitMarkdown(text, { level, fileName: name || 'intro.md' });
+
+test('re-upload keeps a rename of the opening-text section', () => {
+  const t = newTopic(), split = sectionsOf(INTRO, 2);
+  assert.deepStrictEqual(split.sections.map(s => s.title), ['Intro', 'Alpha', '(Optional) Setup', 'Omega']);
+  const drafts = split.sections.map(d => d.sourceHeadings[0] === '(opening text)' ? I.renameDraft(d, 'Overview') : d);
+  const s1 = run(stateFor(t.books), { topicId: 4, sources: [{ name: 'intro.md', level: 2, drafts }] });
+  assert.strictEqual(regularOf(s1.state.books, 4)[0].title, 'Overview');
+  const u = upload(s1.state, INTRO.replace('Alpha text.', 'Alpha text, edited.'), 'intro.md', 2);
+  assert.deepStrictEqual(u.kept.drafts.map(d => d.title), ['Overview', 'Alpha', '(Optional) Setup', 'Omega']);
+  assert.deepStrictEqual(u.kept.notes.map(n => n.kind + ':' + (n.to || '')), ['rename:Overview']);
+  const s2 = run(s1.state, { topicId: 4, sources: [u.source] });
+  assert.deepStrictEqual(regularOf(s2.state.books, 4).map(c => c.title), ['Overview', 'Alpha', '(Optional) Setup', 'Omega']);
+  assert.deepStrictEqual(s2.plan.report.replaced.map(r => r.title), ['Alpha'], 'only the edited section changes');
+});
+
+test('an untouched opening-text title is not treated as a rename (it follows the file name when the file is renamed)', () => {
+  const t = newTopic(), s1 = run(stateFor(t.books), { topicId: 4, sources: [src(sectionsOf(INTRO, 2), 'intro.md')] });
+  const same = upload(s1.state, INTRO, 'intro.md', 2);
+  assert.strictEqual(same.kept.notes.length, 0, 'no "kept" note when nothing was renamed');
+  const moved = upload(s1.state, INTRO, 'start-here.md', 2, 'intro.md');
+  assert.strictEqual(moved.kept.drafts[0].title, 'Start here', 'the made-up title follows the new file name');
+  assert.strictEqual(moved.kept.notes.length, 0);
+});
+
+test('re-upload keeps a rename of a whole-file section and of a heading that starts with "("', () => {
+  const t = newTopic(), plain = 'Just text, no headings at all.\n';
+  const a = sectionsOf(plain, 1, 'plain.md'), b = sectionsOf(INTRO, 2);
+  const s1 = run(stateFor(t.books), { topicId: 4, sources: [
+    { name: 'plain.md', level: 1, drafts: a.sections.map(d => I.renameDraft(d, 'The plain one')) },
+    { name: 'intro.md', level: 2, drafts: b.sections.map(d => d.title === '(Optional) Setup' ? I.renameDraft(d, 'Setup (optional)') : d) }] });
+  const u1 = upload(s1.state, plain + '\nMore text.\n', 'plain.md', 1);
+  assert.strictEqual(u1.kept.drafts[0].title, 'The plain one');
+  const u2 = upload(s1.state, INTRO, 'intro.md', 2);
+  assert.deepStrictEqual(u2.kept.drafts.map(d => d.title), ['Intro', 'Alpha', 'Setup (optional)', 'Omega']);
+  assert.deepStrictEqual(u2.kept.notes.map(n => n.kind + ':' + n.from + '>' + n.to), ['rename:(Optional) Setup>Setup (optional)']);
+});
+
+test('a merge that starts with the opening text keeps its renamed title too', () => {
+  const t = newTopic(), b = sectionsOf(INTRO, 2).sections;
+  const s1 = run(stateFor(t.books), { topicId: 4, sources: [{ name: 'intro.md', level: 2, drafts: [I.mergeDrafts([b[0], b[1]], 'Start'), b[2], b[3]] }] });
+  const u = upload(s1.state, INTRO, 'intro.md', 2);
+  assert.deepStrictEqual(u.kept.drafts.map(d => d.title), ['Start', '(Optional) Setup', 'Omega']);
+});
+
+test('titles keep every word: "Using <div> tags" stays "Using <div> tags"', () => {
+  const r = I.splitMarkdown('## Using <div> tags\n\nBody.\n\n## Use `<span>` and <br> here\n\nBody.\n\n## See <https://example.com/x>\n\nBody.\n\n## A <b>bold</b> idea\n\nBody.\n', { level: 2, fileName: 'x.md' });
+  assert.deepStrictEqual(r.sections.map(s => s.title), ['Using <div> tags', 'Use <span> and <br> here', 'See https://example.com/x', 'A <b>bold</b> idea']);
+  assert.strictEqual(r.sections[0].rawTitle, 'Using <div> tags', 'the Markdown heading itself is untouched');
+  assert(/^# Using <div> tags\n/.test(r.sections[0].md));
+  assert.strictEqual(I.plainText('Using <div> tags'), 'Using <div> tags');
+  assert.strictEqual(I.countWords('Using <div> tags'), 3);
+  assert.strictEqual(r.stats.inputWords, r.stats.accountedWords, 'the word check still balances');
+  const t = newTopic(), p = run(stateFor(t.books), { topicId: 4, sources: [src(r, 'x.md')] });
+  assert.deepStrictEqual(regularOf(p.state.books, 4).map(c => c.title), r.sections.map(s => s.title));
+  assert.strictEqual(I.headingKey('Using <div> tags'), 'using div tags', 'matching ignores the punctuation, not the words');
+});
+
+test('a section saved earlier as "Using tags" is repaired on re-upload, not kept as if renamed', () => {
+  const t = newTopic(), text = '## Using <div> tags\n\nBody.\n\n## Other\n\nBody.\n';
+  const s1 = run(stateFor(t.books), { topicId: 4, sources: [src(sectionsOf(text, 2, 'x.md'), 'x.md')] });
+  s1.state.books.find(b => b.id === 4).chapters.forEach(c => { delete c.titleEdited; if (c.title === 'Using <div> tags') c.title = 'Using tags'; });     // how the old code saved it
+  const u = upload(s1.state, text, 'x.md', 2);
+  assert.strictEqual(u.kept.notes.length, 0, 'the old shortened title was not a decision of the person');
+  const s2 = run(s1.state, { topicId: 4, sources: [u.source] });
+  assert.deepStrictEqual(regularOf(s2.state.books, 4).map(c => c.title), ['Using <div> tags', 'Other']);
+  assert.deepStrictEqual(s2.plan.report.replaced.map(r => r.title), ['Using <div> tags']);
+  // ...while a real rename to something else is still kept
+  const s3 = run(s1.state, { topicId: 4, sources: [{ name: 'x.md', level: 2, drafts: sectionsOf(text, 2, 'x.md').sections.map(d => I.renameDraft(d, d.title === 'Other' ? 'Other' : 'My own title')) }] });
+  assert.strictEqual(upload(s3.state, text, 'x.md', 2).kept.drafts[0].title, 'My own title');
+});
+
+/* ================= "Don't split": the whole file is one chapter ================= */
+const BOOKISH = ['# My Field Guide', '', 'Intro words.', '', '## Part A', '', 'A text.', '', '### Deep', '', 'Deep text.', '', '## Part B', '', 'B text.', ''].join('\n');
+
+test('don\'t split: one section, titled by the first # heading, every other heading kept as a sub-heading', () => {
+  const r = I.splitMarkdown(BOOKISH, { level: 0, fileName: 'guide.md' });
+  assert.strictEqual(r.level, 0); assert.strictEqual(r.sections.length, 1);
+  const s = r.sections[0];
+  assert.strictEqual(s.title, 'My Field Guide');
+  assert.strictEqual(s.md, '# My Field Guide\n\nIntro words.\n\n## Part A\n\nA text.\n\n### Deep\n\nDeep text.\n\n## Part B\n\nB text.\n');
+  assert.strictEqual(r.stats.inputWords, r.stats.accountedWords, 'the word check balances');
+  assert.strictEqual(r.unpublished.length, 0); assert(!codes(r.warnings).includes('no-headings'));
+});
+
+test('don\'t split: no # heading means the file name is the title, and all headings stay as they are', () => {
+  const r = I.splitMarkdown('Some words first.\n\n## Part A\n\nA text.\n\n## Part B\n\nB text.\n', { level: 0, fileName: 'field-notes.md' });
+  assert.strictEqual(r.sections.length, 1); assert.strictEqual(r.sections[0].title, 'Field notes');
+  assert.strictEqual(r.sections[0].md, '# Field notes\n\nSome words first.\n\n## Part A\n\nA text.\n\n## Part B\n\nB text.\n');
+  assert.strictEqual(r.stats.inputWords, r.stats.accountedWords);
+  const plain = I.splitMarkdown('just text, no headings\n', { level: 0, fileName: 'plain.md' });
+  assert.strictEqual(plain.sections[0].title, 'Plain'); assert.strictEqual(plain.stats.inputWords, plain.stats.accountedWords);
+});
+
+test('don\'t split: a second # heading becomes ## so the title is the only #; text before the title is kept; code is not touched', () => {
+  const doc = 'Words before the title.\n\n# First\n\nOne.\n\n# Second\n\nTwo.\n\n## Under second\n\n```sh\n# shell comment\n```\n';
+  const r = I.splitMarkdown(doc, { level: 0, fileName: 'x.md' }), s = r.sections[0];
+  assert.strictEqual(s.title, 'First');
+  assert.strictEqual(s.md, '# First\n\nWords before the title.\n\nOne.\n\n## Second\n\nTwo.\n\n### Under second\n\n```sh\n# shell comment\n```\n');
+  assert.strictEqual(r.stats.inputWords, r.stats.accountedWords);
+  const setext = I.splitMarkdown('Big Title\n=========\n\nBody.\n\nSmall\n-----\n\nMore.\n', { level: 0, fileName: 'x.md' });
+  assert.strictEqual(setext.sections[0].title, 'Big Title'); assert(/^## Small$/m.test(setext.sections[0].md) === false && /^Small\n-----$/m.test(setext.sections[0].md), 'a ## setext heading stays as written');
+  const fm = I.splitMarkdown('---\ntitle: x\n---\n# T\n\nBody.\n', { level: 0, fileName: 'x.md' });
+  assert.strictEqual(fm.sections[0].title, 'T'); assert.strictEqual(fm.unpublished[0].kind, 'front-matter');
+});
+
+test('don\'t split: imports as one section; the topic remembers level 0; re-upload keeps a rename and follows a changed heading', () => {
+  const t = newTopic(), r = I.splitMarkdown(BOOKISH, { level: 0, fileName: 'guide.md' });
+  const s1 = run(stateFor(t.books), { topicId: 4, sources: [src(r, 'guide.md')] });
+  assert.deepStrictEqual(regularOf(s1.state.books, 4).map(c => c.title), ['My Field Guide']);
+  assert.strictEqual(s1.state.books.find(b => b.id === 4).sources['guide.md'].level, 0);
+  assert.strictEqual(I.topicFiles(s1.state.books.find(b => b.id === 4))[0].level, 0);
+  assert.strictEqual(regularOf(s1.state.books, 4)[0].titleEdited, false);
+  // the title heading changes in the file: the same section (same id) follows it
+  const u = upload(s1.state, BOOKISH.replace('# My Field Guide', '# My Better Field Guide'), 'guide.md', 0);
+  assert.strictEqual(u.kept.notes.length, 0); assert.strictEqual(u.kept.drafts[0].title, 'My Better Field Guide');
+  const s2 = run(s1.state, { topicId: 4, sources: [u.source] });
+  assert.strictEqual(regularOf(s2.state.books, 4)[0].id, 'book-4-ch-01'); assert.strictEqual(s2.plan.report.added.length, 0); assert.strictEqual(s2.plan.report.removed.length, 0);
+  assert.deepStrictEqual(regularOf(s2.state.books, 4).map(c => c.title), ['My Better Field Guide']);
+  // a rename by the person is kept even when the heading changes again
+  const renamed = run(s2.state, { topicId: 4, sources: [{ name: 'guide.md', level: 0, drafts: [I.renameDraft(upload(s2.state, BOOKISH, 'guide.md', 0).kept.drafts[0], 'Chosen name')] }] });
+  const u3 = upload(renamed.state, BOOKISH.replace('# My Field Guide', '# Yet another heading'), 'guide.md', 0);
+  assert.strictEqual(u3.kept.drafts[0].title, 'Chosen name'); assert.deepStrictEqual(u3.kept.notes.map(n => n.kind), ['rename']);
+});
+
+test('the title-edited flag: a section saved without it (older data) is still judged by comparing', () => {
+  const t = newTopic(), text = '## Using <div> tags\n\nBody.\n\n## Other\n\nBody.\n';
+  const s1 = run(stateFor(t.books), { topicId: 4, sources: [src(I.splitMarkdown(text, { level: 2, fileName: 'x.md' }), 'x.md')] });
+  const ch = s1.state.books.find(b => b.id === 4).chapters;
+  ch.forEach(c => { delete c.titleEdited; if (c.title === 'Other') c.title = 'Renamed long ago'; });
+  const u = upload(s1.state, text, 'x.md', 2);
+  assert.deepStrictEqual(u.kept.drafts.map(d => d.title), ['Using <div> tags', 'Renamed long ago']);
+});
+
+test('replaces guess: two different files kept whole are never guessed to be the same file (they share the made-up heading)', () => {
+  const t = newTopic(), a = I.splitMarkdown('# Book One\n\nOne.\n', { level: 0, fileName: 'one.md' });
+  const s1 = run(stateFor(t.books), { topicId: 4, sources: [src(a, 'one.md')] }), topic = s1.state.books.find(b => b.id === 4);
+  const other = I.splitMarkdown('# Book Two\n\nTwo.\n', { level: 0, fileName: 'two.md' }).sections;
+  assert.strictEqual(I.suggestReplaces(topic, 'two.md', other).replaces, '');
+  const same = I.splitMarkdown('# Book One\n\nOne, revised.\n', { level: 0, fileName: 'one-final.md' }).sections;
+  assert.deepStrictEqual([I.suggestReplaces(topic, 'one-final.md', same).replaces, I.suggestReplaces(topic, 'one-final.md', same).how], ['one.md', 'headings']);
+});
+
 console.log('\n' + passed + ' passed, ' + failed.length + ' failed' + (failed.length ? ': ' + failed.join('; ') : ''));
 process.exit(failed.length ? 1 : 0);

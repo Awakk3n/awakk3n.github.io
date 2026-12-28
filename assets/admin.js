@@ -183,7 +183,8 @@
     return S.snap.books.filter(function (b) { return String(b.id) === S.topicSel; })[0] || null;
   }
   function isNew() { return S.topicSel === 'new'; }
-  function topicFileLevel(topic, name) { var f = I.topicFiles(topic).filter(function (x) { return x.name === name; })[0]; return f ? f.level : 0; }
+  // the split level used the last time this file was imported (0, 1 or 2), or null if the topic has no such file
+  function topicFileLevel(topic, name) { var f = I.topicFiles(topic).filter(function (x) { return x.name === name; })[0]; return f ? f.level : null; }
 
   // (Re)split an upload and re-apply what was decided the last time this file was imported.
   function rebuild(u) {
@@ -192,12 +193,16 @@
     if (isNew() || !topic) rep = { replaces: '', how: 'new' };
     else if (u.replacesChoice !== 'auto') rep = { replaces: u.replacesChoice, how: 'chosen' };
     else {
-      var tryLevel = u.levelTouched ? u.level : (topicFileLevel(topic, u.name) || I.suggestLevel(u.text));
-      rep = I.suggestReplaces(topic, u.name, split(tryLevel).sections);
+      if (u.levelTouched) rep = I.suggestReplaces(topic, u.name, split(u.level).sections);
+      else if (topicFileLevel(topic, u.name) != null) rep = { replaces: u.name, how: 'name' };
+      else {                                  // a new name: look for an existing file with the same sections, whichever way it was split
+        rep = { replaces: '', how: 'new' };
+        [0, 1, 2].forEach(function (l) { var g = I.suggestReplaces(topic, u.name, split(l).sections); if (g.replaces && (rep.how === 'new' || g.score > rep.score)) rep = g; });
+      }
     }
     if (!u.levelTouched) {
-      var remembered = topic && rep.replaces ? topicFileLevel(topic, rep.replaces) : 0;
-      level = remembered || I.suggestLevel(u.text); u.levelHow = remembered ? 'remembered' : 'suggested';
+      var remembered = topic && rep.replaces ? topicFileLevel(topic, rep.replaces) : null;
+      level = remembered != null ? remembered : 0; u.levelHow = remembered != null ? 'remembered' : 'default';      // new files are not split unless you choose to
     } else u.levelHow = 'chosen';
     u.level = level; u.rep = rep;
     u.split = split(level); u.base = u.split.sections;
@@ -370,9 +375,9 @@
       h('button', { class: 'admin-btn admin-btn-small', type: 'button', text: 'Remove this upload', onclick: function () { S.uploads = S.uploads.filter(function (x) { return x !== u; }); redo(); } })));
     var controls = h('div', { class: 'admin-row' });
     var lvl = h('select', { id: 'level-' + u.id, 'aria-label': 'Split ' + u.name + ' at', onchange: function (e) { u.level = Number(e.target.value); u.levelTouched = true; rebuild(u); redo(); } },
-      h('option', { value: '1', selected: u.level === 1, text: '# headings (one section per #)' }), h('option', { value: '2', selected: u.level === 2, text: '## headings (one section per ##)' }));
+      h('option', { value: '0', selected: u.level === 0, text: 'Don\'t split: the whole file is one chapter' }), h('option', { value: '1', selected: u.level === 1, text: '# headings (one section per #)' }), h('option', { value: '2', selected: u.level === 2, text: '## headings (one section per ##)' }));
     controls.append(h('div', { class: 'admin-field' }, h('label', { for: 'level-' + u.id, text: 'Split at' }), lvl,
-      h('small', { text: u.levelHow === 'remembered' ? 'Same as last time for this file.' : u.levelHow === 'chosen' ? 'Your choice. Changing it re-splits the file and resets edits to this file in the preview.' : 'Suggested from the file\'s headings.' })));
+      h('small', { text: u.levelHow === 'remembered' ? 'Same as last time for this file.' : u.levelHow === 'chosen' ? 'Your choice. Changing it re-splits the file and resets edits to this file in the preview.' : 'New files are not split unless you choose to. The title is the first # heading (or the file name); other headings stay inside as sub-headings.' })));
     if (!isNew() && topic) {
       var files = I.topicFiles(topic);
       var rs = h('select', { id: 'rep-' + u.id, 'aria-label': 'Which existing file ' + u.name + ' replaces', onchange: function (e) { u.replacesChoice = e.target.value; rebuild(u); redo(); } });
@@ -644,11 +649,11 @@
   }
 
   function undoHelp(pub) {
-    var b = S.branch, cmd = 'git fetch\ngit checkout ' + b + '\ngit pull\ngit revert ' + pub.sha + '\ngit push';
+    var b = S.branch, cmd = 'git fetch\ngit checkout ' + b + '\ngit pull\ngit revert --no-edit ' + pub.sha + '\ngit push';
     return h('div', { class: 'admin-box', id: 'undo' }, h('strong', { text: 'How to undo this upload' }),
       h('p', { text: 'Two ways to deal with it. Either fix the problem and upload again, or take this commit back out by making a new commit that reverses it (nothing is erased from the history):' }),
       h('code', { class: 'admin-code', id: 'undo-cmd', text: cmd }),
-      h('p', { class: 'admin-small', text: 'Run these in your local copy of the repository. "git revert" turns ' + short(pub.sha) + ' into an opposite commit; the push then rebuilds the site as it was before. If a topic was added by this upload, it goes away again with the revert.' }),
+      h('p', { class: 'admin-small', text: 'Run these in your local copy of the repository. "git revert --no-edit" turns ' + short(pub.sha) + ' into an opposite commit; the push then rebuilds the site as it was before. If a topic was added by this upload, it goes away again with the revert.' }),
       h('div', { class: 'admin-actions' }, h('button', { class: 'admin-btn admin-btn-small', type: 'button', text: 'Copy the commands', onclick: function (e) {
         var btn = e.target; (navigator.clipboard ? navigator.clipboard.writeText(cmd) : Promise.reject()).then(function () { btn.textContent = 'Copied'; }, function () { btn.textContent = 'Select the text and copy it'; });
       } }), h('button', { class: 'admin-btn admin-btn-small', type: 'button', text: 'Back to the preview', onclick: function () { backToPreview(true); } })));

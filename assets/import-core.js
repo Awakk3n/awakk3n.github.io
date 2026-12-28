@@ -45,7 +45,8 @@
     return String(raw || '')
       .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
       .replace(/\[\[([a-z0-9][a-z0-9-]*)\]\]/gi, function (m, slug) { return slug.replace(/-/g, ' '); })
-      .replace(/<[^>]+>/g, '').replace(/`+/g, '').replace(/\*+/g, '').replace(/(^|\s)_+|_+(\s|$)/g, '$1$2')
+      .replace(/<((?:https?|mailto):[^>\s]+)>/gi, '$1')       // an autolink <https://…> keeps its address; any other <word> is TEXT: the site shows it literally (the builder has html off), so every word stays
+      .replace(/`+/g, '').replace(/\*+/g, '').replace(/(^|\s)_+|_+(\s|$)/g, '$1$2')
       .replace(/\\([\\`*_{}\[\]()#+\-.!])/g, '$1').replace(/\s+/g, ' ').trim();
   }
 
@@ -57,6 +58,9 @@
       .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
     return s || full;
   }
+
+  // sourceHeadings of sections that had no heading of their own; their title came from the file name
+  var SYNTHETIC_HEADINGS = { '(whole file)': 1, '(opening text)': 1, '(untitled heading)': 1 };
 
   function humanize(fileName) {
     var stem = String(fileName || '').replace(/^.*[\\/]/, '').replace(/\.[A-Za-z0-9]+$/, '').replace(/^\d+[-_. ]+/, '').replace(/[-_]+/g, ' ').trim();
@@ -247,15 +251,16 @@
   /* ------------------------------------------------------------------ 1. splitting */
   function splitMarkdown(input, opts) {
     opts = opts || {};
-    var level = opts.level === 2 ? 2 : 1, fileName = opts.fileName || '';
+    // level 0 = do not split (the whole file is one section); 1 = split at #; 2 = split at ##
+    var level = opts.level === 0 ? 0 : opts.level === 2 ? 2 : 1, fileName = opts.fileName || '';
     var text = eol(input), fm = frontMatter(text), lines = fm.body.split('\n'), info = scan(lines);
     var result = { fileName: fileName, level: level, sections: [], unpublished: [], warnings: [], stats: {} };
     var warn = function (code, message, extra) { var w = { code: code, message: message }; for (var k in extra || {}) w[k] = extra[k]; result.warnings.push(w); return w; };
 
     if (fm.front) result.unpublished.push({ kind: 'front-matter', line: 1, text: fm.front.replace(/\n$/, ''), words: countWords(fm.front) });
     var inputWords = countWords(fm.body);
-    var bounds = info.headings.filter(function (h) { return h.level <= level; });
-    if (!bounds.length) {
+    var bounds = level === 0 ? [] : info.headings.filter(function (h) { return h.level <= level; });
+    if (!bounds.length && level !== 0) {
       warn('no-headings', info.headings.length
         ? 'No "' + (level === 1 ? '#' : '##') + '" headings found, so the whole file is one section. ' + (level === 1 ? 'Try splitting at ##.' : '')
         : 'No headings found, so the whole file is one section.');
@@ -284,7 +289,21 @@
 
     var first = bounds.length ? bounds[0].line : lines.length;
     var opening = lines.slice(0, first);
-    if (!bounds.length) {
+    if (level === 0) {
+      // One chapter. The first # heading is its title (else the file name); every other heading stays, as a sub-heading.
+      var h1s = info.headings.filter(function (h) { return h.level === 1; }), title1 = h1s[0], wholeLines = lines, wholeTitle, wholeInjected = 0;
+      if (title1) {
+        var before = lines.slice(0, title1.line), after = lines.slice(title1.endLine + 1);
+        while (before.length && !/\S/.test(before[before.length - 1]) && after.length && !/\S/.test(after[0])) after.shift();      // no double blank line where the title was
+        wholeLines = before.concat(after); wholeTitle = title1.text;
+      }
+      if (!wholeTitle) { wholeTitle = humanize(fileName); wholeInjected = countWords(wholeTitle); }
+      if (h1s.length > 1) {                                  // more than one # heading: the others move down a level, so only the title is a #
+        var demoted = shiftHeadings(wholeLines.join('\n'), 1); wholeLines = demoted.text.split('\n');
+        if (demoted.capped) warn('headings-capped', 'Some headings were already at level 6 and could not move down; they were kept at level 6.');
+      }
+      addSection(wholeTitle, wholeLines, 1, '(whole file)', 0, lines.length, wholeInjected);
+    } else if (!bounds.length) {
       var t = humanize(fileName);
       addSection(t, lines, 1, '(whole file)', 0, lines.length, countWords(t));
     } else {
@@ -338,7 +357,7 @@
   function renameDraft(draft, title) {
     var raw = String(title || '').trim();
     if (!raw) throw new Error('A section needs a title.');
-    var d = clone(draft); d.rawTitle = raw; d.title = plainText(raw) || raw;
+    var d = clone(draft); d.rawTitle = raw; d.title = plainText(raw) || raw; d.titleEdited = true;
     if (d.injected) d.injected = 0;           // a person-written title replaces the made-up one
     return finishDraft(d);
   }
@@ -361,7 +380,7 @@
       first.endLine = Math.max(first.endLine, d.endLine);
     }
     first.body = body; first.defs = defs;
-    if (title) { first.rawTitle = String(title).trim(); first.title = plainText(first.rawTitle) || first.rawTitle; first.injected = 0; }
+    if (title) { first.rawTitle = String(title).trim(); first.title = plainText(first.rawTitle) || first.rawTitle; first.injected = 0; first.titleEdited = true; }
     first.merged = drafts.map(function (d) { return d.key; });
     first.parts = drafts.reduce(function (all, d) { return all.concat(d.parts || [d.key]); }, []);      // the original split keys, so a merge can be undone even after merging merged sections
     first.mergeCapped = capped;
@@ -521,7 +540,7 @@
           file = 'chapters/b' + topic.id + '-' + pad2(n) + '-' + fileSlug(d.title) + '.md';
         }
         var rec = { id: id, num: 0, label: '', title: d.title, file: file, words: d.words, readUrl: 'read.html?chapter=' + id,
-          contentFile: file.replace(/\.md$/, '.content.js'), sourceFile: name, sourceHeadings: d.sourceHeadings.slice() };
+          contentFile: file.replace(/\.md$/, '.content.js'), sourceFile: name, sourceHeadings: d.sourceHeadings.slice(), titleEdited: !!d.titleEdited };
         var oldText = o && files[o.file] != null ? eol(files[o.file]) : null;
         var sameText = oldText !== null && oldText.trim() === d.md.trim();
         var info = { id: id, title: d.title, source: name, words: d.words, file: file };
@@ -551,7 +570,7 @@
       var at = firstOld < 0 ? rest.length : regular.slice(0, firstOld).filter(function (c) { return c.sourceFile !== replaces; }).length;
       regular = rest.slice(0, at).concat(seq, rest.slice(at));
       if (replaces !== name) delete meta[replaces];
-      meta[name] = { level: src.level === 2 ? 2 : 1, excluded: drafts.filter(function (d) { return d.excluded; }).reduce(function (all, d) { return all.concat(d.sourceHeadings); }, []) };
+      meta[name] = { level: src.level === 2 ? 2 : src.level === 0 ? 0 : 1, excluded: drafts.filter(function (d) { return d.excluded; }).reduce(function (all, d) { return all.concat(d.sourceHeadings); }, []) };
     });
 
     (req.removeSources || []).forEach(function (name) {
@@ -679,7 +698,7 @@
     var out = [], seen = {};
     ((topic && topic.chapters) || []).forEach(function (c) {
       if (c.kind === 'full-book' || !c.sourceFile) return;
-      if (!seen[c.sourceFile]) { seen[c.sourceFile] = { name: c.sourceFile, level: ((topic.sources || {})[c.sourceFile] || {}).level || 1, sections: 0, words: 0 }; out.push(seen[c.sourceFile]); }
+      if (!seen[c.sourceFile]) { seen[c.sourceFile] = { name: c.sourceFile, level: (function (lv) { return lv == null ? 1 : lv; })(((topic.sources || {})[c.sourceFile] || {}).level), sections: 0, words: 0 }; out.push(seen[c.sourceFile]); }
       seen[c.sourceFile].sections++; seen[c.sourceFile].words += c.words || 0;
     });
     return out;
@@ -689,11 +708,12 @@
   function suggestReplaces(topic, fileName, drafts) {
     var files = topicFiles(topic);
     if (files.some(function (f) { return f.name === fileName; })) return { replaces: fileName, how: 'name' };
-    var keys = {}; (drafts || []).forEach(function (d) { (d.sourceKeys || []).forEach(function (k) { keys[k] = true; }); });
+    // a made-up heading ('(whole file)') is the same for every file, so such sections are compared by title instead
+    var keys = {}; (drafts || []).forEach(function (d) { (d.sourceKeys || []).forEach(function (k, i) { keys[SYNTHETIC_HEADINGS[d.sourceHeadings[i]] ? headingKey(d.title) : k] = true; }); });
     var mine = Object.keys(keys), best = null;
     files.forEach(function (f) {
       var theirs = {};
-      topic.chapters.forEach(function (c) { if (c.sourceFile === f.name) (c.sourceHeadings || [c.title]).forEach(function (h) { theirs[headingKey(h)] = true; }); });
+      topic.chapters.forEach(function (c) { if (c.sourceFile === f.name) (c.sourceHeadings || [c.title]).forEach(function (h) { theirs[SYNTHETIC_HEADINGS[h] ? headingKey(c.title) : headingKey(h)] = true; }); });
       var their = Object.keys(theirs), hits = mine.filter(function (k) { return theirs[k]; }).length, score = hits / Math.max(mine.length, their.length, 1);
       if (hits && score >= 0.5 && (!best || score > best.score)) best = { replaces: f.name, how: 'headings', score: score };
     });
@@ -715,7 +735,11 @@
         if (d) { used[d.key] = true; found.push(d); }
       });
       if (!found.length) return;
-      var firstHeading = plainText(heads[0]), renamed = o.title !== firstHeading && heads[0].charAt(0) !== '(';
+      // what the title would be if nobody had renamed it: the heading, or (for the made-up headings) the file's name
+      var special = SYNTHETIC_HEADINGS[heads[0]] === 1, dflt = special ? humanize(oldName) : plainText(heads[0]);
+      var legacy = dflt.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();      // titles saved before <tags> were kept in titles
+      // sections saved by this version say whether the person changed the title; older ones are judged by comparing
+      var renamed = o.titleEdited === undefined ? (o.title !== dflt && o.title !== legacy) : !!o.titleEdited;
       var result;
       if (found.length >= 2) {
         result = mergeDrafts(found, renamed ? o.title : undefined);

@@ -21,6 +21,8 @@ npm run bench              # particle frame pacing under CPU throttling (set COR
 npm run lighthouse         # set CHROME_PATH if Chrome is not found
 ```
 
+Split levels in the admin page: **Don't split** (the default for a new file: one chapter, titled by the first # heading or the file name, every other heading kept inside as a sub-heading), **# headings**, **## headings**. A file already in the topic keeps the level used last time.
+
 Trying the admin page yourself: run `npm run serve` and open http://localhost:8080/admin.html, then press **Start practice mode**. It uses `fake-github.js`, a pretend GitHub inside the page: no token, no network, your repository is never touched (reload to reset; the banner lets you rehearse a failing build, or someone else pushing first). Practice mode appears only on localhost and `tests/` is left out of the deployed site.
 
 Known limits: Chromium only; no real iOS/Android; YouTube is stubbed (the tests check *our* logic, not YouTube's);

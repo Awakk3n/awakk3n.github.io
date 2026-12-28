@@ -94,8 +94,11 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
     await page.fill('#nt-title', 'Field notes'); await page.fill('#nt-tagline', 'Notes from the field'); await page.fill('#nt-desc', 'A test topic'); await page.press('#nt-desc', 'Tab');
     check(await page.locator('#publish').isDisabled() && /first file/.test(await text(page, '#blocked')), 'a new topic cannot be published without a file');
     await upload(page, 'notes.md', NOTES);
-    check(await page.inputValue('#level-1') === '2', 'the split level is suggested from the file (## for one title and several chapters)');
-    check((await stats(page)).new === 4, 'the preview counts 4 new sections');
+    check(await page.inputValue('#level-1') === '0' && (await page.locator('#level-1 option').allTextContents()).some(t => /Don't split/.test(t)), 'a new file defaults to "Don\'t split: the whole file is one chapter"');
+    let one = await stats(page);
+    check(one.new === 1 && (await page.locator('[data-upload="notes.md"] input[aria-label="Title of the section"]').inputValue()) === 'Notes', 'not split: one new section, titled from the heading (here the file has a # Notes title)');
+    await page.selectOption('#level-1', '2');
+    check((await stats(page)).new === 4, 'choosing ## splits it: the preview counts 4 new sections');
     check(!/\b(null|undefined|NaN)\b/.test(await text(page, 'main')), 'no stray "null" or "undefined" text anywhere on the page');
 
     /* rename, merge, leave out */
@@ -132,7 +135,7 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
     check(await page.locator('text=notes.md').count() > 0, 'the topic lists notes.md as one of its files');
     const edited = NOTES.replace('Alpha text.', 'Alpha text, edited.').replace('Gamma text.', 'Gamma text, edited.');
     await upload(page, 'notes.md', edited);
-    check(await page.inputValue('#level-2') === '2' && /Same as last time/.test(await text(page, '[data-upload="notes.md"]')), 'the split level defaults to the one used last time');
+    check(await page.inputValue('#level-2') === '2' && /Same as last time/.test(await text(page, '[data-upload="notes.md"]')), 'the split level defaults to the one used last time (## here, not the new-file default)');
     const cardText = await text(page, '[data-upload="notes.md"]');
     check(/Kept from last time/.test(cardText) && /stays "The first letter"/.test(cardText) && /Merged again/.test(cardText) && /"Delta" stays removed/.test(cardText), 'the preview says which renames, merges and removals were kept');
     st = await stats(page);
@@ -201,7 +204,7 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
     const sha = await text(page, '#commit-sha');
     const undo = await text(page, '#undo-cmd');
     check(/FAILED/.test(await text(page, '#build-steps')) && /previous version/.test(await text(page, '#build-status')), 'a failed build is shown, with the reassurance that visitors keep the previous version');
-    check(new RegExp('git revert ' + sha).test(undo) && /git push/.test(undo) && /git checkout main/.test(undo), 'it shows the exact commands to undo this upload (git revert of that commit)');
+    check(new RegExp('git revert --no-edit ' + sha + '\\n').test(undo) && /git push/.test(undo) && /git checkout main/.test(undo), 'it shows the exact commands to undo this upload (git revert of that commit)');
     check(s.errors.length === 0, 'no unexpected console errors in the whole session (the page never broke its own security policy)' + (s.errors.length ? ': ' + s.errors.join(' | ') : ''));
 
     /* ---- log out ---- */

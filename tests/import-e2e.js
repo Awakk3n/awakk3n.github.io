@@ -96,8 +96,32 @@ step('re-upload an edited file: replace, add, remove; stale files are deleted; b
   assert.strictEqual(JSON.parse(rd('books.json')).find(b => b.id === topicId).chapters.filter(c => c.kind !== 'full-book').length, 4);
 });
 
+step('headings with <tags> or a leading "(" keep every word through the real build', () => {
+  const st = state(), text = '## Using <div> tags\n\nUse the div element.\n\n## (Optional) Setup\n\nSetup words.\n';
+  const r = I.splitMarkdown(text, { level: 2, fileName: 'tags.md' });
+  const plan = I.planImport({ books: st.books, files: st.files, paths: st.paths }, { topicId, sources: [{ name: 'tags.md', level: 2, drafts: r.sections, unpublished: r.unpublished, warnings: r.warnings }] });
+  commit(plan); build(); links();
+  const ch = JSON.parse(rd('books.json')).find(b => b.id === topicId).chapters.filter(c => c.sourceFile === 'tags.md');
+  assert.deepStrictEqual(ch.map(c => c.title), ['Using <div> tags', '(Optional) Setup']);
+  assert(rd('assets/library-data.js').includes('Using <div> tags'), 'the title with its <div> is in the site data (the pages escape titles when showing them)');
+  assert(rd('assets/search-index.js').includes('Using <div> tags'), 'and in the search index');
+  assert(!/<div>\s*tags/.test(rd(ch[0].contentFile)), 'the built chapter does not contain it as a real tag');
+});
+
+step('a whole file kept as one chapter (don\'t split) builds: title from the # heading, other headings inside', () => {
+  const st = state(), text = '# Whole Guide\n\nIntro words.\n\n## Part A\n\nA text.\n\n### Deep\n\nDeep text.\n\n## Part B\n\nB text.\n';
+  const r = I.splitMarkdown(text, { level: 0, fileName: 'whole.md' });
+  assert.strictEqual(r.sections.length, 1);
+  const plan = I.planImport({ books: st.books, files: st.files, paths: st.paths }, { topicId, sources: [{ name: 'whole.md', level: 0, drafts: r.sections, unpublished: r.unpublished, warnings: r.warnings }] });
+  commit(plan); build(); links();
+  const ch = JSON.parse(rd('books.json')).find(b => b.id === topicId).chapters.filter(c => c.sourceFile === 'whole.md');
+  assert.deepStrictEqual(ch.map(c => c.title), ['Whole Guide']);
+  const html = rd(ch[0].contentFile);
+  assert(/<h2[^>]*>Part A/.test(html) && /<h3[^>]*>Deep/.test(html) && /<h2[^>]*>Part B/.test(html), 'the other headings are sub-headings in the built chapter');
+});
+
 step('remove the file: the topic empties, build and link check still pass', () => {
-  const plan = I.planImport(state(), { topicId, removeSources: ['guide.md'] });
+  const plan = I.planImport(state(), { topicId, removeSources: ['guide.md', 'tags.md', 'whole.md'] });
   commit(plan); build(); links();
   assert(!listChapters().some(f => f.indexOf('b' + topicId + '-00-complete-book') >= 0), 'the complete book and its generated parts are gone');
   assert.strictEqual(JSON.parse(rd('books.json')).find(b => b.id === topicId).chapters.length, 0);
