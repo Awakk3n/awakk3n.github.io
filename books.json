@@ -5,6 +5,8 @@
     "title": "Product Management Mastery",
     "subtitle": "A Comprehensive Handbook for the AI Era",
     "description": "The first handbook: core product craft, from user discovery and strategy to execution, metrics, AI products and APM preparation.",
+    "panelTitle": "Foundations to fluency",
+    "panelTagline": "Product Management Mastery",
     "accent": "mint",
     "chapters": [
       {
@@ -261,6 +263,8 @@
     "title": "Product Management Mastery, Second Edition",
     "subtitle": "The Complete Handbook for Early-Career PMs Targeting Top Companies",
     "description": "A substantially expanded second edition, including end-to-end product journeys, interview rubrics, senior-level judgment and a career playbook.",
+    "panelTitle": "The expanded handbook",
+    "panelTagline": "Product Management Mastery · Second Edition",
     "accent": "blue",
     "chapters": [
       {
@@ -610,6 +614,8 @@
     "title": "The APM Interview Playbook",
     "subtitle": "A Comprehensive Guide to Product Thinking, Case Interviews, AI Products and Big Tech APM Readiness",
     "description": "A structured APM interview guide covering product thinking, cases, metrics, technical fluency, AI product work and readiness.",
+    "panelTitle": "The APM interview playbook",
+    "panelTagline": "Cases, craft, and readiness",
     "accent": "amber",
     "chapters": [
       {

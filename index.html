@@ -15,19 +15,17 @@
     <div class="nav-actions" id="nav-tools"><nav class="nav-links" aria-label="Primary"><a class="header-utility" href="search.html">Search</a><a class="header-utility" href="study.html">Study desk</a></nav><button class="theme-toggle" type="button" aria-label="Switch to light mode" title="Switch theme"><span class="toggle-glyph" aria-hidden="true">☼</span></button></div><button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-tools" aria-label="Show Search, Study desk and display options"><span aria-hidden="true">‹</span></button></header>
   <main id="main">
     <section class="hero" id="top">
-      <div class="hero-rail"><span>OPEN LEARNING ARCHIVE</span><span class="rail-index" id="archive-total">PM / 001—085</span></div>
+      <div class="hero-rail"><span>OPEN LEARNING ARCHIVE</span><span class="rail-index" id="archive-total"></span></div>
       <div class="hero-grid">
         <div class="hero-copy">
           <div class="eyebrow">THINK IN SYSTEMS. BUILD WITH INTENT.</div>
           <h1>A field guide for<br><em>product people.</em></h1>
-          <p class="hero-deck">Three handbooks. Eighty-five chapters. Read in the browser, and listen to linked chapter audio without leaving your place.</p>
+          <p class="hero-deck"><span id="hero-counts"></span> Read in the browser, and listen to linked chapter audio without leaving your place.</p>
           
         </div>
         <aside class="hero-instrument" aria-label="Library overview">
           <div class="instrument-head"><span>LIBRARY INDEX</span><span class="instrument-signal" data-field-status>LIVE FIELD</span></div>
-          <a class="instrument-row" href="book.html?b=1" data-field-focus="0"><span class="instrument-num">01</span><span class="instrument-text"><strong>Foundations to fluency</strong><small>Product Management Mastery</small></span><span class="instrument-count" data-book-count="1">21 CH</span></a>
-          <a class="instrument-row" href="book.html?b=2" data-field-focus="1"><span class="instrument-num">02</span><span class="instrument-text"><strong>The expanded handbook</strong><small>Product Management Mastery · Second Edition</small></span><span class="instrument-count" data-book-count="2">29 CH</span></a>
-          <a class="instrument-row" href="book.html?b=3" data-field-focus="2"><span class="instrument-num">03</span><span class="instrument-text"><strong>The APM interview playbook</strong><small>Cases, craft, and readiness</small></span><span class="instrument-count" data-book-count="3">35 CH</span></a>
+          <div class="instrument-rows" id="instrument-rows"></div>
           <div class="instrument-foot"><span>READ AT YOUR OWN PACE</span><span>ONLINE, ANYWHERE</span></div>
         </aside>
       </div>
@@ -45,10 +43,10 @@
     <section class="saved-section" id="saved-section" hidden aria-labelledby="saved-heading"><div class="saved-head"><div><p class="section-kicker">YOUR LOCAL STUDY LIST</p><h2 id="saved-heading">Saved for later<span class="period">.</span></h2></div><button id="clear-bookmarks" class="text-button" type="button">Clear saved items</button></div><div id="saved-list" class="saved-list"></div></section>
     <section class="library-section" id="library">
       <div class="section-heading"><div><p class="section-kicker">01 / THE COLLECTION</p><h2>Choose a line<br>of inquiry<span class="period">.</span></h2></div><p class="section-intro">Pick a volume, filter chapters by title, or let the library choose your next chapter.</p></div>
-      <div class="library-tools"><label class="search-box"><span aria-hidden="true">⌕</span><input id="chapter-search" type="search" placeholder="Search chapter titles…" autocomplete="off" aria-label="Search all books and chapters"><kbd>/</kbd></label><div class="filter-row" role="group" aria-label="Filter by book"><button class="filter-button selected" data-filter="all" type="button">All volumes <span id="all-chapter-count">85</span></button><button class="filter-button" data-filter="1" type="button">Volume 01</button><button class="filter-button" data-filter="2" type="button">Volume 02</button><button class="filter-button" data-filter="3" type="button">Volume 03</button></div><div class="library-meta"><p class="search-footnote" id="search-status" role="status">Showing all 85 chapters across three handbooks.</p><button class="reader-tool library-random" id="random-chapter" type="button">Random unread chapter</button></div></div>
+      <div class="library-tools"><label class="search-box"><span aria-hidden="true">⌕</span><input id="chapter-search" type="search" placeholder="Search chapter titles…" autocomplete="off" aria-label="Search all books and chapters"><kbd>/</kbd></label><div class="filter-row" id="filter-row" role="group" aria-label="Filter by book"></div><div class="library-meta"><p class="search-footnote" id="search-status" role="status"></p><button class="reader-tool library-random" id="random-chapter" type="button">Random unread chapter</button></div></div>
       <div id="book-list" class="book-list"><div class="loading-line">Loading the archive…</div></div>
 </section>
   </main>
-  <footer class="site-footer"><a class="wordmark" href="index.html"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>THE PRODUCT FIELD</span></a><span>Three books · 85 chapters</span><a href="#top" class="back-top">BACK TO TOP <span aria-hidden="true">↑</span></a><nav class="footer-nav" aria-label="Footer"><a href="privacy.html">Privacy &amp; YouTube</a></nav></footer>
+  <footer class="site-footer"><a class="wordmark" href="index.html"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>THE PRODUCT FIELD</span></a><span data-site-counts></span><a href="#top" class="back-top">BACK TO TOP <span aria-hidden="true">↑</span></a><nav class="footer-nav" aria-label="Footer"><a href="privacy.html">Privacy &amp; YouTube</a></nav></footer>
   <script src="assets/particles.js"></script><script src="assets/library-data.js"></script><script src="assets/audio-links.js"></script><script src="assets/app.js"></script><script src="assets/home.js"></script>
 </body></html>

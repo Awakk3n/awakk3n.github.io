@@ -14,7 +14,7 @@
    One fixed canvas behind every page (pointer-events: none: it never blocks a click, a selection or scrolling). It starts after the page has
    loaded, on an idle callback, and fades in.
 
-   Public API: FieldParticles.setVolume(1..3) · .pulse(0..2) · .pause() · .resume() · .stats() */
+   Public API: FieldParticles.setVolume(1..n; 4+ reuse the 3 hubs in turn) · .pulse(0..n) · .pause() · .resume() · .stats() */
 (function () {
   'use strict';
   if (!window.HTMLCanvasElement) return;
@@ -402,7 +402,7 @@
   window.addEventListener('scroll', function () { scrollY = window.pageYOffset || 0; }, { passive: true });
   var resizeTimer = 0; window.addEventListener('resize', function () { clearTimeout(resizeTimer); resizeTimer = setTimeout(function () { if (!booted) return; size(); geometry(true); if (reduced) stillFrame(); }, 120); });
   document.addEventListener('visibilitychange', function () { if (document.hidden) halt(); else start(); });
-  function groupOf(target) { var el = target && target.closest ? target.closest('[data-field-focus]') : null; return el ? Number(el.getAttribute('data-field-focus')) : -1; }
+  function groupOf(target) { var el = target && target.closest ? target.closest('[data-field-focus]') : null, n = el ? Math.floor(Number(el.getAttribute('data-field-focus'))) : -1; return n >= 0 ? n % 3 : -1; }      // only 3 hubs exist: a 4th, 5th… topic reuses them in turn
   document.addEventListener('pointerover', function (e) { var g = groupOf(e.target); if (g !== hoverGroup) { hoverGroup = g; if (g >= 0) flashes.push({ x: hubs[g].x, y: hubs[g].y, a: .8 }); } }, { passive: true });
   document.addEventListener('focusin', function (e) { var g = groupOf(e.target); if (g >= 0) hoverGroup = g; });
   document.addEventListener('focusout', function (e) { if (groupOf(e.target) >= 0) hoverGroup = -1; });
@@ -423,8 +423,8 @@
   if (document.readyState === 'complete') scheduleBoot(); else window.addEventListener('load', scheduleBoot);
 
   window.FieldParticles = {
-    setVolume: function (id) { volumeFocus = id >= 1 && id <= 3 ? id - 1 : -1; },
-    pulse: function (g) { if (g >= 0 && g < 3) flashes.push({ x: hubs[g].x, y: hubs[g].y, a: 1 }); },
+    setVolume: function (id) { volumeFocus = id >= 1 ? (Math.floor(id) - 1) % 3 : -1; },      // volumes beyond the third reuse the three hubs in turn
+    pulse: function (g) { if (g >= 0) { g = Math.floor(g) % 3; flashes.push({ x: hubs[g].x, y: hubs[g].y, a: 1 }); } },
     pause: function () { paused = true; halt(); }, resume: function () { paused = false; start(); },
     stats: function () { var h = !!hero && heroBottom > 0 && heroTop < window.innerHeight; return { tier: 'full', particles: pts.length, links: edgeCount, maxLink: Math.round(maxLink), heroVisible: h, reduced: reduced, canvas: [canvas.width, canvas.height], costMs: +cost.toFixed(2), frameMs: +(1000 / Math.max(fps, 1)).toFixed(1), bursts: taps, focus: volumeFocus, hover: hoverGroup }; }
   };
