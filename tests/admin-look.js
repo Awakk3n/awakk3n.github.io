@@ -10,25 +10,24 @@ const fails = []; let passed = 0;
 const check = (ok, msg) => { console.log((ok ? 'PASS ' : 'FAIL ') + msg); if (ok) passed++; else fails.push(msg); };
 
 const PROPS = ['fontFamily', 'fontSize', 'fontWeight', 'letterSpacing', 'lineHeight', 'color', 'backgroundColor', 'borderTopColor', 'borderBottomColor', 'borderTopWidth', 'borderBottomWidth', 'borderRadius', 'textTransform'];
-const PARTS = [   // [name, selector present on both pages]
+const PARTS = [   // [name, selector on the Study desk page, selector on the Admin page if it differs]. The Admin page has its own small top area, headings and plain forms (no hero, no cards), so only the shared parts are compared.
   ['header bar', '.topbar'], ['logo', '.topbar .wordmark'], ['menu link', '.nav-links .header-utility'], ['theme switch', '.theme-toggle'], ['menu arrow', '.nav-toggle'],
-  ['hero', '.page-hero'], ['Back link', '.page-hero .backlink'], ['small label', '.page-hero .section-kicker'], ['big heading', '.page-hero h1'], ['intro line', '.page-hero .book-subtitle'],
-  ['section label', '.study-section .section-kicker'], ['section heading', '.study-section h2'], ['section note', '.study-section-heading > p'],
-  ['card', '.practice-card'], ['form card', '.practice-config'], ['form label', '.practice-config label'], ['dropdown', '.practice-config select'],
+  ['Back link', '.backlink'], ['dropdown', '.practice-config select', '.admin-field select'],
   ['bright button', '.button-bright'], ['small button', '.reader-tool'],
-  ['footer', '.site-footer'], ['footer logo', '.site-footer .wordmark'], ['footer link', '.footer-nav a']
+  ['footer', '.site-footer'], ['footer logo', '.site-footer .wordmark'], ['footer link', '.footer-nav a'], ['footer counts', '.site-footer [data-site-counts]'], ['footer Back to top', '.footer-nav a.back-top']
 ];
 
-async function snapshot(page, extra) {
-  return page.evaluate(([parts, props]) => {
+async function snapshot(page, which) {
+  return page.evaluate(([parts, props, which]) => {
     const out = {};
-    parts.forEach(([name, sel]) => {
+    parts.forEach(([name, studySel, adminSel]) => {
+      const sel = which === 'admin' && adminSel ? adminSel : studySel;
       const el = document.querySelector(sel); if (!el) { out[name] = null; return; }
       const cs = getComputedStyle(el), r = el.getBoundingClientRect();
       out[name] = Object.fromEntries(props.map(p => [p, cs[p]]).concat([['height', Math.round(r.height)], ['display', cs.display], ['position', cs.position]]));
     });
     return out;
-  }, [PARTS, PROPS]);
+  }, [PARTS, PROPS, which]);
 }
 
 (async () => {
@@ -44,10 +43,10 @@ async function snapshot(page, extra) {
 
     // ---- sign-in screen
     await page.goto(base + '/admin.html', { waitUntil: 'load' }); await page.waitForTimeout(700);
-    const login = await snapshot(page);
+    const login = await snapshot(page, 'admin');
     // ---- signed in (practice mode), with a topic that has sections
     await page.click('#practice'); await page.waitForSelector('#topic', { timeout: 20000 }); await page.waitForTimeout(500);
-    const main = await snapshot(page);
+    const main = await snapshot(page, 'admin');
     for (const [label, snap] of [['sign-in', login], ['signed in', main]]) {
       const diffs = [];
       PARTS.forEach(([name]) => {
@@ -61,7 +60,7 @@ async function snapshot(page, extra) {
         });
       });
       const present = PARTS.filter(([n]) => ref[n] && snap[n]).length;
-      check(present >= 18 && diffs.length === 0, tag + label + ': ' + present + ' shared parts compute exactly like the Study desk page' + (diffs.length ? ' — differences: ' + diffs.slice(0, 6).join('; ') : ''));
+      check(present >= 9 && diffs.length === 0, tag + label + ': ' + present + ' shared parts compute exactly like the Study desk page' + (diffs.length ? ' — differences: ' + diffs.slice(0, 6).join('; ') : ''));
     }
     // same background: one global particle canvas, same theme
     const bg = await page.evaluate(() => ({ canvases: document.querySelectorAll('canvas').length, theme: document.documentElement.dataset.theme, bodyBg: getComputedStyle(document.body).backgroundColor, font: getComputedStyle(document.body).fontFamily }));

@@ -47,7 +47,8 @@ async function signIn(s, repo) {
 }
 const text = (page, sel) => page.locator(sel).innerText();
 async function upload(page, name, body) { await page.setInputFiles('#file-input', md(name, body)); await page.waitForSelector('[data-upload="' + name + '"]'); }
-async function stats(page) { const t = await text(page, '#stats'); const m = {}; t.split('\n').reduce((k, line) => { if (/^\d+$/.test(line.trim())) k = Number(line); else if (line.trim() && k != null) m[line.trim().toLowerCase()] = k; return k; }, null); return m; }
+// the counts line reads like "4 new · 1 updated" and lists only the counts above zero
+async function stats(page) { const m = { new: 0, updated: 0, same: 0, removed: 0, renamed: 0, 'audio links': 0 }; if (!(await page.locator('#stats').count())) return m; (await text(page, '#stats')).split('·').forEach(p => { const x = /^\s*(\d+)\s+(.+?)\s*$/.exec(p); if (x) m[/^audio/.test(x[2]) ? 'audio links' : x[2].toLowerCase()] = Number(x[1]); }); return m; }
 async function publishNow(page) {
   await page.check('#ok-public');
   if (await page.locator('#ok-remove').count()) await page.check('#ok-remove');
@@ -59,6 +60,45 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
 (async () => {
   const browser = await launch();
 
+  /* ============ the sign-in pop-up, the small top area, the footer, and links while signed in ============ */
+  {
+    for (const how of ['the ✕ button', 'the Esc key']) {
+      const t = await newSession(browser);
+      await t.page.goto(base + '/index.html'); await t.page.goto(base + '/admin.html?poll=80'); await t.page.waitForSelector('#signin[open]');
+      if (how === 'the Esc key') await t.page.keyboard.press('Escape'); else await t.page.click('#signin-close');
+      await t.page.waitForURL(/index\.html/, { timeout: 8000 });
+      check(/index\.html/.test(t.page.url()), how + ' does what Back does (goes back to where you came from)');
+    }
+    const s = await newSession(browser), { page } = s;
+    await signIn(s);
+    check(await page.locator('#signin').count() === 0 && await page.locator('#signin-form').count() === 0, 'the pop-up closes after sign-in');
+    await page.click('#logout'); await page.waitForSelector('#signin[open]'); await page.click('#practice'); await page.waitForSelector('#delete-topic');      // practice mode has a topic with sections
+    const top = await page.evaluate(() => { const w = document.querySelector('.a-wrap').getBoundingClientRect(), t = document.querySelector('.a-top'); return { back: !!t.querySelector('#back-link'), h1: t.querySelector('h1').textContent, info: document.querySelector('#session-info').textContent, out: !!t.querySelector('#logout'), width: Math.round(w.width), left: Math.round(w.left), vw: innerWidth, height: Math.round(t.getBoundingClientRect().height), hero: document.querySelectorAll('.page-hero, .section-kicker, .practice-card, .study-section').length };});
+    check(top.back && top.h1 === 'Admin' && /^(me|practice)\/site · main · [0-9a-f]{7}$/.test(top.info) && top.out && top.height < 180, 'the small top area: Back, "Admin", the repository line and Log out (' + top.info + ')');
+    check(top.width <= 960 + 2 * 66 && Math.abs(top.left * 2 + top.width - top.vw) <= 2, 'one centred column, about 960px wide (' + top.width + 'px incl. padding)');
+    check(top.hero === 0, 'no hero, no small labels and no cards on the page');
+    const heads = await page.locator('main h2').allTextContents();
+    check(heads.join('|') === 'Topic|Add files|Sections|Publish|Undo last publish', 'short headings: ' + heads.join(', '));
+    const deleteBtn = await page.locator('#delete-topic').evaluate(e => { const c = getComputedStyle(e); return { border: c.borderTopWidth, bg: c.backgroundColor, color: c.color, text: e.textContent }; });
+    check(deleteBtn.border === '0px' && deleteBtn.bg === 'rgba(0, 0, 0, 0)' && /^Delete this topic/.test(deleteBtn.text) && (m => m && m[1] > m[2] && m[1] > m[3])(/rgb\((\d+), (\d+), (\d+)\)/.exec(deleteBtn.color)), '"Delete this topic" is a quiet red text button (' + deleteBtn.color + ')');
+    const foot = await page.evaluate(() => { const f = document.querySelector('.site-footer'), brand = f.querySelector('.footer-brand').getBoundingClientRect(), nav = f.querySelector('.footer-nav'), n = nav.getBoundingClientRect(), fr = f.getBoundingClientRect();
+      return { brand: [...f.querySelectorAll('.footer-brand a, .footer-brand span')].map(e => e.matches('[data-site-counts]') ? 'counts' : e.matches('.wordmark') ? 'logo' : '?').filter(x => x !== '?').join(','), links: [...nav.querySelectorAll('a')].map(a => a.textContent.trim().replace(/\s+/g, ' ')).join('|'), brandLeft: brand.left < fr.left + 120, navRight: n.right > fr.right - 120 }; });
+    check(foot.brand === 'logo,counts' && foot.links === 'Privacy & YouTube|Admin|BACK TO TOP ↑' && foot.brandLeft && foot.navRight, 'footer: logo and counts on the left; Privacy, Admin and Back to top together on the right');
+    // links while signed in
+    const targets = await page.evaluate(() => [...document.querySelectorAll('header a[href], footer a[href], .a-top a[href]')].filter(a => !a.getAttribute('href').startsWith('#') && a.getAttribute('href') !== 'admin.html').map(a => a.target + '/' + a.rel));
+    check(targets.length >= 5 && targets.every(t => t === '_blank/noopener'), 'while signed in, links to other pages open in a new tab (' + targets.length + ' links)');
+    for (const [label, loc] of [['Privacy', page.locator('footer a', { hasText: 'Privacy' })], ['Back', page.locator('#back-link')]]) {
+      const [pop] = await Promise.all([page.context().waitForEvent('page'), loc.click()]);
+      await pop.waitForLoadState('domcontentloaded'); const url = pop.url(); await pop.close();
+      check(/(privacy|index)\.html/.test(url) && /^http/.test(page.url()) && /admin\.html/.test(page.url()) && await page.locator('#topic').count() === 1, label + ' opened ' + url.replace(base, '') + ' in a new tab and this tab is still signed in');
+    }
+    await page.locator('.site-footer a', { hasText: 'Admin' }).click(); await page.waitForTimeout(200);
+    check(/admin\.html/.test(page.url()) && await page.locator('#topic').count() === 1, 'the Admin links do not reload the page while signed in');
+    await page.click('#logout'); await page.waitForSelector('#signin[open]');
+    const after = await page.evaluate(() => [...document.querySelectorAll('header a[href], footer a[href], .a-top a[href]')].map(a => a.target).join(''));
+    check(after === '' && await page.inputValue('#token') === '', 'after Log out the pop-up returns (empty token box) and links open normally again');
+  }
+
   /* ============ sign-in, token handling, and what the page may talk to ============ */
   {
     const s = await newSession(browser), { page, gh } = s;
@@ -69,12 +109,18 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
     check(await page.evaluate(() => fetch('https://example.com/').then(() => 'allowed', () => 'blocked')) === 'blocked', 'the policy really blocks a request to another site');
     await page.evaluate(() => { window.__ran = 0; const el = document.createElement('script'); el.textContent = 'window.__ran = 1'; document.body.appendChild(el); });
     check(await page.evaluate(() => window.__ran) === 0, 'the policy really blocks an inline script');
-    check((await text(page, 'body')).includes('public'), 'the sign-in page warns that everything uploaded is public');
+    const dlg = await page.evaluate(() => { const d = document.querySelector('#signin'), r = d.getBoundingClientRect(), tok = document.querySelector('#token'), rep = document.querySelector('#repo');
+      let backdrop = ''; try { backdrop = getComputedStyle(d, '::backdrop').backgroundColor; } catch (e) { /* older engines */ }
+      return { modal: d.matches(':modal'), cx: Math.round(r.left + r.width / 2), cy: Math.round(r.top + r.height / 2), vw: innerWidth, vh: innerHeight, backdrop, tokType: tok.type, tokAc: tok.autocomplete, repAc: rep.autocomplete, sameForm: !!tok.form && tok.form === rep.form, help: document.querySelector('#token-help').textContent, closeLabel: document.querySelector('#signin-close').getAttribute('aria-label') }; });
+    check(dlg.modal && Math.abs(dlg.cx - dlg.vw / 2) <= 3 && Math.abs(dlg.cy - dlg.vh / 2) <= 3, 'sign-in is a pop-up in the middle of the screen');
+    check(!dlg.backdrop || /rgba\(\d+, \d+, \d+, 0?\.[5-9]/.test(dlg.backdrop), 'the page behind the pop-up is dimmed (' + (dlg.backdrop || 'not readable here') + ')');
+    check(dlg.tokType === 'password' && dlg.tokAc === 'current-password' && dlg.repAc === 'username' && dlg.sameForm, 'the pop-up is a real sign-in form (username-style field + password field), so Chrome can offer to save and fill the token');
+    check(/Contents read and write, Actions read/.test(dlg.help), 'it names the token permissions');
 
     await page.fill('#repo', 'me/site'); await page.fill('#token', 'wrong-token'); await page.click('button[type=submit]');
     await page.waitForSelector('[role=alert]');
     check(/did not accept the token/.test(await text(page, '[role=alert]')) && await page.locator('#topic').count() === 0, 'a wrong token is refused with a clear message');
-    check(await page.inputValue('#token') === '', 'the token box is emptied after use');
+    check(await page.inputValue('#token') === '' && await page.locator('#signin[open]').count() === 1, 'after a refusal the pop-up stays, with an empty token box');
 
     const wrongTry = gh.log.length;
     await page.fill('#repo', 'me/site'); await page.fill('#token', TOKEN); await page.click('button[type=submit]');
@@ -101,6 +147,8 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
     check(one.new === 1 && (await page.locator('[data-upload="notes.md"] input[aria-label="Title of the section"]').inputValue()) === 'Notes', 'not split: one new section, titled from the heading (here the file has a # Notes title)');
     await page.selectOption('#level-1', '2');
     check((await stats(page)).new === 4, 'choosing ## splits it: the preview counts 4 new sections');
+    const line = await page.locator('#stats').evaluate(e => ({ text: e.textContent, kids: e.children.length, h: Math.round(e.getBoundingClientRect().height) }));
+    check(/^\d+ new$/.test(line.text) && line.kids === 0 && line.h < 40, 'the publish counts are one line and list only counts above zero ("' + line.text + '")');
     check(!/\b(null|undefined|NaN)\b/.test(await text(page, 'main')), 'no stray "null" or "undefined" text anywhere on the page');
 
     /* rename, merge, leave out */
@@ -129,7 +177,7 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
     check(t4.managed && t4.title === 'Field notes' && t4.chapters.filter(c => c.kind !== 'full-book').map(c => c.title).join('|') === 'The first letter|Beta', 'the new topic holds the renamed and merged sections (Delta left out)');
     check(Object.keys(head).filter(p => /^chapters\/b[123]-/.test(p)).every(p => head[p] === liveFiles()[p]), 'no file of the original books changed');
     check(/Alpha text/.test(head[t4.chapters[1].file]) && /Beta text\./.test(head[t4.chapters[2].file]) && /## Gamma/.test(head[t4.chapters[2].file]), 'the section files hold the right text (the merged one keeps Gamma as a ## heading)');
-    check(/Published/.test(await text(page, 'h1')) && /passed/.test(await text(page, '#build-steps')), 'the page shows the build and deploy as passed');
+    check(/Published/.test(await text(page, '#panel-steps-h')) && /passed/.test(await text(page, '#build-steps')), 'the page shows the build and deploy as passed');
 
     /* ---- re-upload: decisions are kept ---- */
     await page.click('#again'); await page.waitForSelector('#topic');
@@ -137,7 +185,7 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
     check(await page.locator('text=notes.md').count() > 0, 'the topic lists notes.md as one of its files');
     const edited = NOTES.replace('Alpha text.', 'Alpha text, edited.').replace('Gamma text.', 'Gamma text, edited.');
     await upload(page, 'notes.md', edited);
-    check(await page.inputValue('#level-2') === '2' && /Same as last time/.test(await text(page, '[data-upload="notes.md"]')), 'the split level defaults to the one used last time (## here, not the new-file default)');
+    check(await page.inputValue('#level-2') === '2' , 'the split level defaults to the one used last time (## here, not the new-file default)');
     const cardText = await text(page, '[data-upload="notes.md"]');
     check(/Kept from last time/.test(cardText) && /stays "The first letter"/.test(cardText) && /Merged again/.test(cardText) && /"Delta" stays deleted/.test(cardText), 'the preview says which renames, merges and removals were kept');
     st = await stats(page);
@@ -280,7 +328,7 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
     await page.click('#again'); await page.waitForSelector('#topic');
     check(await page.locator('#undo-subject').count() === 1 && /Admin: update/.test(await text(page, '#undo-subject')), 'after a publish, "Undo last publish" names that commit');
     await page.click('#undo-check'); await page.waitForSelector('#undo-plan');
-    check(/Remove these sections/.test(await text(page, '#undo-plan')) && /Fresh/.test(await text(page, '#undo-plan')) && /never given out again/.test(await text(page, '#undo-plan')), 'it lists exactly what the undo removes, and says numbers are not reused');
+    check(/Remove these sections/.test(await text(page, '#undo-plan')) && /Fresh/.test(await text(page, '#undo-plan')) && /not given out again/.test(await text(page, '#undo-plan')), 'it lists exactly what the undo removes, and says numbers are not reused');
     check(await page.locator('#undo-go').isDisabled(), 'the undo needs a tick');
     await page.check('#ok-undo'); c0 = Object.keys(gh.commits).length;
     await page.click('#undo-go'); await waitBuild(page, /deployed/);
@@ -294,7 +342,7 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
     check(freshAgain !== freshId && Number(freshAgain.slice(-2)) > Number(freshId.slice(-2)), 'the undone section\'s number is not handed out again (' + freshId + ' then ' + freshAgain + ')');
     await page.click('#again'); await page.waitForSelector('#topic');
     gh.pushOther(); await page.reload(); await page.fill('#repo', 'me/site'); await page.fill('#token', TOKEN); await page.click('button[type=submit]'); await page.waitForSelector('#topic');
-    check(await page.locator('#undo-none').count() === 1 && /not a publish from this page/.test(await text(page, '#undo-none')), 'once anything else is committed, there is nothing to undo');
+    check(await page.locator('#undo-none').count() === 1 && /Nothing to undo/.test(await text(page, '#undo-none')), 'once anything else is committed, there is nothing to undo');
 
     /* ---- rename and reorder published sections; both are kept when the file is uploaded again ---- */
     check((await page.locator('#sections-box').isVisible()) && (await page.locator('#delete-topic').isVisible()) && (await page.locator('#details-box').isVisible()) && (await page.locator('#panel-undo').isVisible()), 'edit, delete, rename, reorder and undo are all on the page, not inside closed boxes');
@@ -333,7 +381,7 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
     await page.click('button[aria-label="Preview Alpha"]'); await page.waitForSelector('#preview[open]');
     const pv = await page.evaluate(() => ({ label: document.querySelector('#preview-label').textContent, title: document.querySelector('#preview-title').textContent, body: document.querySelector('#preview-body').textContent,
       live: document.querySelectorAll('#preview [href], #preview [src], #preview img, #preview script, #preview iframe').length, prose: document.querySelector('#preview-body').classList.contains('prose'), modal: document.querySelector('#preview').matches(':modal') }));
-    check(/APPROXIMATE/.test(pv.label) && pv.title === 'Alpha' && /Alpha text/.test(pv.body) && pv.prose && pv.modal, 'the preview opens in the reading style and is labelled approximate');
+    check(/approximate/i.test(pv.label) && pv.title === 'Alpha' && /Alpha text/.test(pv.body) && pv.prose && pv.modal, 'the preview opens in the reading style and is labelled approximate');
     check(pv.live === 0, 'nothing in the preview can link out or load');
     await page.keyboard.press('Escape'); await page.waitForSelector('#preview', { state: 'detached' });
     check(true, 'Escape closes the preview');

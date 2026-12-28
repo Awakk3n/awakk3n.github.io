@@ -260,6 +260,10 @@ select { padding: 7px 9px; }
 .footer-nav { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s5); }
 .footer-nav a { font: var(--fs-2xs) var(--font-mono); letter-spacing: .05em; text-decoration: none; color: var(--muted); }
 .footer-nav a:hover { color: var(--a1); }
+.footer-nav a.back-top { color: var(--a1); }
+/* footer: the logo and the counts on the left; Privacy, Admin and Back to top together on the right */
+.footer-brand { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s5); min-width: 0; }
+.footer-nav { justify-content: flex-end; }
 
 .reader-toast {
   position: fixed; z-index: var(--z-toast); left: 50%; bottom: var(--s5); max-width: min(90vw, 520px); padding: var(--s3) var(--s4);
@@ -729,8 +733,8 @@ mark.search-hit { box-shadow: 0 0 0 2px rgba(255, 207, 100, .25); }
   .resource-toolbar { grid-template-columns: minmax(0, 1fr); gap: 10px; padding: var(--s3) 0; }
   .resource-search-box { max-width: none; }
   .resource-results { justify-content: space-between; }
-  .site-footer { flex-wrap: wrap; }
-  .site-footer > span { order: 3; flex-basis: 100%; }
+  .site-footer { flex-wrap: wrap; align-items: flex-start; }
+  .footer-nav { justify-content: flex-start; }
 }
 
 @media (max-width: 600px) {
