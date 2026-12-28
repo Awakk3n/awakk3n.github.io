@@ -47,9 +47,14 @@ check(/force: false/.test(code), 'the ref update does set force: false');
 check(!/['"]DELETE['"]|\.\.\.\/refs\/heads/.test(code) && !/'PUT'/.test(code), 'no DELETE or PUT request is ever sent (no branch can be deleted)');
 check(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\s*\(|new Function|setTimeout\(\s*['"`]|srcdoc|javascript:/.test(code), 'text is only ever added with textContent/text nodes: no innerHTML, eval or document.write');
 
-// ---- not linked from the public site
+// ---- linked from the public site in exactly two places: first in the header, and in the footer
 const pages = fs.readdirSync(root).filter(f => /\.html$/.test(f) && f !== 'admin.html');
-check(pages.length >= 8 && pages.every(f => !/admin/i.test(read(f).replace(/<meta[^>]*>/gi, ''))), 'no public page mentions or links to the admin page (' + pages.length + ' pages checked)');
+const HEADER = /<nav class="nav-links" aria-label="Primary"><a class="header-utility" href="admin\.html">Admin<\/a><a class="header-utility[^"]*" href="search\.html"/;
+const FOOTER = '<a href="admin.html">Admin</a></nav>';
+check(pages.length >= 8 && pages.every(f => HEADER.test(read(f))), 'every public page has "Admin" as the FIRST header link, before Search and Study desk (' + pages.length + ' pages checked)');
+check(pages.every(f => { const t = read(f); const i = t.indexOf('<footer class="site-footer">'); return i > 0 && t.indexOf(FOOTER, i) > i; }), 'every public page has a small "Admin" link in its footer');
+check(pages.every(f => (read(f).match(/href="admin\.html"/g) || []).length === 2), 'and those are the only two links to the admin page on each public page');
+check(pages.every(f => !/admin/i.test(read(f).replace(/<meta[^>]*>/gi, '').split('href="admin.html"').join('').replace(/aria-label="[^"]*"/g, '').replace(/>Admin</g, '><'))), 'nothing else on a public page mentions the admin page');
 const assets = fs.readdirSync(path.join(root, 'assets')).filter(f => /\.js$/.test(f) && !/^admin\.js$/.test(f));
 check(assets.every(f => !/admin\.(html|js)|fake-github/.test(read('assets/' + f))), 'no other script refers to admin.html, admin.js or the practice fake');
 const data = ['books.json', 'build_site_data.py'].filter(f => fs.existsSync(path.join(root, f)));

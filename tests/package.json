@@ -17,7 +17,8 @@
     "test:import": "node import-core.test.js",
     "test:import-e2e": "node import-e2e.js",
     "test:admin-static": "node admin-static.js",
-    "test:admin": "node admin.js http://localhost:8080"
+    "test:admin": "node admin.js http://localhost:8080",
+    "test:admin-home": "node admin-home.js"
   },
   "devDependencies": {
     "axe-core": "^4.10.0",

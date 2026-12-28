@@ -25,6 +25,7 @@
   var AUDIO_PATH = 'assets/audio-links.js';
   var GLOSSARY_PATH = 'resources/04_glossary.md';
   var BOOKS_PATH = 'books.json';
+  var RETIRED_PATH = 'retired-topics.json';       // numbers of deleted topics: never handed out again
 
   /* ------------------------------------------------------------------ small helpers */
   function eol(text) { return String(text == null ? '' : text).replace(/^\ufeff/, '').replace(/\r\n?/g, '\n'); }
@@ -388,13 +389,23 @@
   }
 
   /* ------------------------------------------------------------------ topics */
-  function createTopic(books, info) {
+  // retired-topics.json: {"retired": [4, 7]}. A deleted topic's number is never used again.
+  function readRetired(text) {
+    if (text == null) return [];
+    try { var o = JSON.parse(String(text)), a = Array.isArray(o) ? o : (o && o.retired) || []; return a.map(Number).filter(function (x) { return x > 0 && isFinite(x); }); } catch (e) { return []; }
+  }
+  function serializeRetired(ids) {
+    var u = {}; ids.forEach(function (x) { u[Number(x)] = true; });
+    return JSON.stringify({ retired: Object.keys(u).map(Number).sort(function (a, b) { return a - b; }) }, null, 2) + '\n';
+  }
+
+  function createTopic(books, info, retired) {
     var title = String((info && info.title) || '').trim(), errors = [];
     if (!title) errors.push('A topic needs a title.');
     if (title.length > 120) errors.push('The title is longer than 120 characters.');
     var tagline = String((info && info.tagline) || '').trim(), description = String((info && info.description) || '').trim();
     if (errors.length) return { ok: false, errors: errors };
-    var next = books.reduce(function (m, b) { return Math.max(m, Number(b.id) || 0); }, 0) + 1;
+    var next = Math.max(books.reduce(function (m, b) { return Math.max(m, Number(b.id) || 0); }, 0), (retired || []).reduce(function (m, x) { return Math.max(m, x); }, 0)) + 1;
     var topic = { id: next, slug: 'book-' + next, title: title, subtitle: tagline, description: description, tagline: tagline,
       accent: ACCENTS[(next - 1) % ACCENTS.length], managed: true, nextSection: 1, sources: {}, chapters: [] };
     var all = clone(books); all.push(topic);
@@ -470,6 +481,18 @@
     if (!topic) { block('There is no topic with id ' + req.topicId + '.'); return plan; }
     if (!topic.managed) { block('"' + topic.title + '" was not created with the admin page, so it cannot be changed here.'); return plan; }
 
+    plan.report.details = [];
+    if (req.topicEdit) {                                 // title, tagline, description (ids, numbers and files are not touched)
+      var ed = req.topicEdit, pick = function (k) { return ed[k] == null ? String(topic[k] || '') : String(ed[k]).trim(); };
+      var nt = pick('title'), ntag = ed.tagline == null ? String(topic.tagline || '') : String(ed.tagline).trim(), ndesc = pick('description');
+      if (!nt) block('A topic needs a title.'); else if (nt.length > 120) block('The title is longer than 120 characters.');
+      else {
+        [['title', nt], ['tagline', ntag], ['description', ndesc]].forEach(function (p) {
+          var from = String(topic[p[0]] || ''); if (from !== p[1]) plan.report.details.push({ field: p[0], from: from, to: p[1] });
+        });
+        topic.title = nt; topic.tagline = ntag; topic.subtitle = ntag; topic.description = ndesc;
+      }
+    }
     var regular = topic.chapters.filter(function (c) { return c.kind !== 'full-book'; });
     var oldById = {}; regular.forEach(function (c) { oldById[c.id] = c; });
     var meta = topic.sources || (topic.sources = {});
@@ -581,6 +604,19 @@
       delete meta[name];
     });
 
+    // --- sections deleted without re-uploading: gone now, and remembered as "left out" so a re-upload keeps them gone
+    (req.deleteSections || []).forEach(function (id) {
+      var c = regular.filter(function (x) { return x.id === id; })[0];
+      if (!c) { block('There is no section ' + id + ' to delete.'); return; }
+      if (sources.some(function (sr) { var r = resolveReplaces(sr); return r === c.sourceFile || String(sr.name || '').trim() === c.sourceFile; })) {
+        block('"' + c.title + '" cannot be deleted in the same publish that uploads its file (' + c.sourceFile + '). Publish one, then the other.'); return;
+      }
+      removedIds.push(id); plan.report.removed.push({ id: id, title: c.title, source: c.sourceFile, words: c.words });
+      regular = regular.filter(function (x) { return x.id !== id; });
+      var m = meta[c.sourceFile] || (meta[c.sourceFile] = { level: 1, excluded: [] });
+      m.excluded = (m.excluded || []).concat(c.sourceHeadings && c.sourceHeadings.length ? c.sourceHeadings : [c.title]);
+    });
+
     // --- optional explicit order of the whole topic
     if (req.order) {
       var ids = regular.map(function (c) { return c.id; }), want = req.order.slice();
@@ -633,6 +669,12 @@
       toSet[id] = yt.url;
     });
     var toRemove = removedIds.filter(function (id) { return currentAudio[id] !== undefined; });
+    (req.removeAudio || []).forEach(function (id) {
+      if (!finalIds[id]) { if (removedIds.indexOf(id) < 0) block('There is no section ' + id + ' to take a link from.'); return; }
+      if (audioSet[id]) { block('The audio link of "' + (oldById[id] || {}).title + '" was both replaced and removed. Choose one.'); return; }
+      if (currentAudio[id] === undefined) { plan.warnings.push({ code: 'no-link-to-remove', message: 'The section "' + (oldById[id] || {}).title + '" has no audio link to remove.' }); return; }
+      if (toRemove.indexOf(id) < 0) toRemove.push(id);
+    });
     toRemove.forEach(function (id) { plan.report.audio.removed.push({ id: id, title: (oldById[id] || {}).title || id, url: currentAudio[id] }); });
     if (Object.keys(toSet).length || toRemove.length) {
       if (audioText == null) block('assets/audio-links.js is needed to change audio links but was not provided.');
@@ -765,10 +807,90 @@
     return { drafts: drafts, notes: notes };
   }
 
+  /* ------------------------------------------------------------------ 5a. delete a topic made with the admin page */
+  function emptyReport() { return { added: [], replaced: [], unchanged: [], removed: [], excluded: [], unpublished: [], audio: { added: [], replaced: [], removed: [] }, order: [], details: [] }; }
+
+  function planDeleteTopic(state, topicId) {
+    var plan = { ok: true, kind: 'delete-topic', topicId: topicId, blocked: [], warnings: [], books: null, ops: [], sources: [], report: emptyReport(), topic: null, fileCount: 0 };
+    function block(m) { plan.ok = false; plan.blocked.push(m); }
+    var files = state.files || {}, books = clone(state.books), topic = books.filter(function (b) { return String(b.id) === String(topicId); })[0];
+    if (!topic) { block('There is no topic with id ' + topicId + '.'); return plan; }
+    if (!topic.managed) { block('"' + topic.title + '" is one of the original books. It was not created with the admin page and can never be deleted here.'); return plan; }
+    plan.topic = { id: topic.id, title: topic.title };
+    var N = topic.id, regular = topic.chapters.filter(function (c) { return c.kind !== 'full-book'; }), gone = {};
+    regular.forEach(function (c) { plan.report.removed.push({ id: c.id, title: c.title, source: c.sourceFile, words: c.words }); });
+    topic.chapters.forEach(function (c) { gone[c.file] = true; if (c.contentFile) gone[c.contentFile] = true; });
+    (state.paths || []).forEach(function (p) { if (p.indexOf('chapters/b' + N + '-') === 0) gone[p] = true; });
+    var ops = [];
+    Object.keys(gone).filter(function (p) { return !state.paths || state.paths.indexOf(p) >= 0; }).sort().forEach(function (p) { ops.push({ path: p, delete: true }); });
+    plan.fileCount = ops.length;
+    var after = books.filter(function (b) { return b !== topic; });
+    // audio links of its sections go too
+    var audioText = files[AUDIO_PATH], current = audioText != null ? readAudio(audioText) : {}, links = regular.map(function (c) { return c.id; }).filter(function (id) { return current[id] !== undefined; });
+    links.forEach(function (id) { plan.report.audio.removed.push({ id: id, title: (regular.filter(function (c) { return c.id === id; })[0] || {}).title || id, url: current[id] }); });
+    if (links.length) ops.push({ path: AUDIO_PATH, content: updateAudioLinks(audioText, { remove: links }) });
+    // other topics must not be left with a link into this one
+    var ctx = buildContext(after, files), unchecked = 0;
+    after.forEach(function (b) {
+      if (!b.managed) return;
+      b.chapters.forEach(function (c) {
+        if (c.kind === 'full-book') return;
+        var text = files[c.file]; if (text == null) { unchecked++; return; }
+        publishProblems(text, ctx).forEach(function (pr) { if (pr.code === 'broken-chapter-link' || pr.code === 'broken-book-link') block('The section "' + c.title + '" of "' + b.title + '" links into "' + topic.title + '" and would break. Remove that link first.'); });
+      });
+    });
+    if (unchecked) plan.warnings.push({ code: 'unchecked-sections', message: unchecked + ' section(s) of other topics were not provided, so links from them into this topic could not be checked.' });
+    if (!plan.ok) return plan;
+    var retired = readRetired(files[RETIRED_PATH]); retired.push(N);
+    ops.push({ path: BOOKS_PATH, content: serializeBooks(after) }, { path: RETIRED_PATH, content: serializeRetired(retired) });
+    plan.books = after; plan.ops = ops; plan.retired = readRetired(serializeRetired(retired));
+    return plan;
+  }
+
+  /* ------------------------------------------------------------------ 5b. undo the latest admin publish */
+  // A publish made by the admin page ends with this line; an undo ends with the other one (and cannot itself be undone).
+  function isAdminPublish(message) { return /(?:^|\n)Published from the admin page\.\s*$/.test(String(message || '')); }
+  function isAdminUndo(message) { return /(?:^|\n)Undone from the admin page\.\s*$/.test(String(message || '')); }
+
+  // input: { head: {message, parents:[sha], books, retired}, prev: {books, retired} }   (retired = the text of retired-topics.json or null)
+  // The undo commit is the PREVIOUS commit's files, except books.json and retired-topics.json, which are patched so that no topic number
+  // and no section number is ever given out twice.
+  function planUndo(input) {
+    var plan = { ok: true, kind: 'undo', blocked: [], warnings: [], books: null, ops: [], report: { topicsAdded: [], topicsRemoved: [], sectionsAdded: [], sectionsRemoved: [], renamed: [], details: [] } };
+    function block(m) { plan.ok = false; plan.blocked.push(m); }
+    var head = input.head, prev = input.prev;
+    if (isAdminUndo(head.message)) block('The latest commit is already an undo. It cannot be undone again here. Upload the file again instead.');
+    else if (!isAdminPublish(head.message)) block('The latest commit on the branch was not made by the admin page, so there is nothing here to undo. (Only the very latest admin publish can be undone.)');
+    if (head.parents.length !== 1) block('The latest commit is a merge, which cannot be undone here.');
+    if (!plan.ok) return plan;
+    var A = clone(head.books), B = clone(prev.books);
+    function byId(books) { var m = {}; books.forEach(function (b) { m[b.id] = b; }); return m; }
+    var ha = byId(A), pb = byId(B);
+    if (JSON.stringify(A.filter(function (b) { return !b.managed; })) !== JSON.stringify(B.filter(function (b) { return !b.managed; }))) { block('The original books differ between the two commits. Refusing to undo.'); return plan; }
+    var retired = readRetired(head.retired).concat(readRetired(prev.retired));
+    A.forEach(function (b) { if (b.managed && !pb[b.id]) { plan.report.topicsAdded.push({ id: b.id, title: b.title }); retired.push(b.id); } });
+    B.forEach(function (b) {
+      if (!b.managed) return;
+      var a = ha[b.id];
+      if (!a) { plan.report.topicsRemoved.push({ id: b.id, title: b.title }); return; }
+      b.nextSection = Math.max(Number(b.nextSection) || 1, Number(a.nextSection) || 1);       // section numbers already given out stay used
+      var inB = {}, inA = {}; b.chapters.forEach(function (c) { inB[c.id] = c; }); a.chapters.forEach(function (c) { inA[c.id] = c; });
+      a.chapters.forEach(function (c) { if (c.kind !== 'full-book' && !inB[c.id]) plan.report.sectionsAdded.push({ id: c.id, title: c.title, topic: a.title }); else if (c.kind !== 'full-book' && inB[c.id].title !== c.title) plan.report.renamed.push({ id: c.id, from: c.title, to: inB[c.id].title }); });
+      b.chapters.forEach(function (c) { if (c.kind !== 'full-book' && !inA[c.id]) plan.report.sectionsRemoved.push({ id: c.id, title: c.title, topic: b.title }); });
+      ['title', 'tagline', 'description'].forEach(function (k) { if (String(a[k] || '') !== String(b[k] || '')) plan.report.details.push({ topic: b.title, field: k, from: a[k] || '', to: b[k] || '' }); });
+    });
+    var present = {}; B.forEach(function (b) { present[b.id] = true; });
+    retired = retired.filter(function (id) { return !present[id]; });
+    plan.books = B; plan.retired = readRetired(serializeRetired(retired));
+    plan.ops.push({ path: BOOKS_PATH, content: serializeBooks(B) });
+    if (plan.retired.length || head.retired != null || prev.retired != null) plan.ops.push({ path: RETIRED_PATH, content: serializeRetired(plan.retired) });
+    return plan;
+  }
+
   /* ------------------------------------------------------------------ 5. a new topic together with its first file */
   // createTopic + planImport as ONE plan. A topic is never published empty: if no section would be added, the plan is blocked.
   function planNewTopic(state, info, sources, extra) {
-    var ct = createTopic(state.books, info);
+    var ct = createTopic(state.books, info, readRetired((state.files || {})[RETIRED_PATH]));
     if (!ct.ok) return { ok: false, topicId: null, blocked: ct.errors, warnings: [], books: null, ops: [], sources: [], newTopic: true, report: null };
     var st = Object.assign({}, state, { books: ct.books });
     var plan = planImport(st, Object.assign({ topicId: ct.topic.id, sources: sources || [] }, extra || {}));
@@ -782,6 +904,7 @@
 
   return {
     MAX_SECTION_ID: MAX_SECTION_ID,
+    planDeleteTopic: planDeleteTopic, planUndo: planUndo, isAdminPublish: isAdminPublish, isAdminUndo: isAdminUndo, readRetired: readRetired, serializeRetired: serializeRetired, RETIRED_PATH: RETIRED_PATH,
     suggestLevel: suggestLevel, topicFiles: topicFiles, suggestReplaces: suggestReplaces, rememberedEdits: rememberedEdits, planNewTopic: planNewTopic,
     splitMarkdown: splitMarkdown, renameDraft: renameDraft, excludeDraft: excludeDraft, mergeDrafts: mergeDrafts,
     checkTerms: checkTerms, glossarySlugs: glossarySlugs,
