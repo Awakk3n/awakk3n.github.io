@@ -1,57 +1,80 @@
-/* THE PRODUCT FIELD — admin page. The page uses the site's own header, hero, sections, cards and buttons (assets/site.css).
-   This file only adds what the other pages do not have: text fields, tables, status boxes and the preview window. It uses the site's tokens. */
-.admin-session { display: flex; align-items: center; gap: var(--s4); flex-wrap: wrap; margin-top: var(--s5); color: var(--muted); }
+/* THE PRODUCT FIELD — admin page. The page uses the site's own header, footer, fonts, colours and buttons (assets/site.css).
+   This file adds what the other pages do not have: one centred column, thin lines between sections, text fields, tables, status lines,
+   the sign-in pop-up and the preview window. It uses the site's tokens. */
+
+/* one centred column, about 960px; a small top area; thin lines between sections; no cards */
+.a-wrap { width: 100%; max-width: calc(960px + var(--gutter) * 2); margin: 0 auto; padding: 0 var(--gutter) var(--s7); }
+.a-top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--s3) var(--s5); padding: var(--s6) 0 var(--s5); }
+.a-top .backlink { margin: 0 0 var(--s3); }
+.a-top h1 { font: 700 clamp(2rem, 4.4vw, 2.9rem)/1 var(--font-head); letter-spacing: -.06em; margin: 0; }
+.a-sec { border-top: 1px solid var(--border); padding: var(--s6) 0; }
+.a-sec > h2 { font: 700 clamp(1.4rem, 2.6vw, 1.8rem)/1.15 var(--font-head); letter-spacing: -.045em; margin: 0 0 var(--s4); }
+.a-sec > h2:focus { outline: none; }
+.a-first { padding-block: var(--s4); }
+.a-form { display: grid; gap: 0; align-content: start; }
+.a-counts { font: 600 var(--fs-md)/1.5 var(--font-body); margin: 0 0 var(--s4); }
+.a-undo-subject { margin: 0 0 var(--s3); font-weight: 600; }
+.a-preview-label { font: 500 var(--fs-xs) var(--font-mono); letter-spacing: .04em; color: var(--muted); }
+/* a quiet red text button */
+.a-danger { background: none; border: 0; border-radius: var(--radius-sm); padding: var(--s2) 0; margin: 0; color: var(--danger); font: 500 var(--fs-sm) var(--font-mono); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.a-danger:hover { text-decoration-thickness: 2px; }
+.a-linkbtn { background: none; border: 0; padding: var(--s2) 0; color: var(--muted); font: 500 var(--fs-sm) var(--font-mono); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.a-linkbtn:hover { color: var(--a1); }
+/* the sign-in pop-up: centred over a dimmed page */
+.admin-dialog { width: min(420px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; padding: var(--s5) var(--s5) var(--s4); color: var(--text); background: var(--bg); border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: 0 20px 60px rgba(0, 0, 0, .45); }
+.admin-dialog::backdrop { background: rgba(4, 8, 14, .72); }
+.a-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); margin: 0 0 var(--s4); }
+.a-dialog-head h2 { font: 700 1.6rem/1.1 var(--font-head); letter-spacing: -.045em; margin: 0; }
+.a-close { display: grid; place-content: center; width: 40px; height: 40px; margin-right: -8px; background: none; border: 1px solid transparent; border-radius: var(--radius-sm); color: var(--muted); font-size: 18px; cursor: pointer; }
+.a-close:hover { color: var(--text); border-color: var(--border-strong); }
+.admin-dialog .button { width: 100%; min-width: 0; margin-top: var(--s2); }
+.a-dialog-foot { margin-top: var(--s3); text-align: center; }
+
+.admin-session { display: flex; align-items: center; gap: var(--s4); flex-wrap: wrap; color: var(--muted); }
 .admin-session[hidden] { display: none; }
 .admin-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .admin-muted { color: var(--muted); }
 .admin-small { font-size: var(--fs-sm); }
 .admin-mono { font-family: var(--font-mono); font-size: var(--fs-xs); }
-.admin-subhead { font: 600 20px/1.2 var(--font-head); letter-spacing: -.03em; margin: var(--s7) 0 var(--s3); }
-h4.admin-subhead { font-size: 16px; margin: var(--s4) 0 var(--s2); }
-.admin-section > p, .admin-section > .admin-box { max-width: 760px; }
-.admin-section > p.admin-muted { margin: 0 0 var(--s4); }
+.admin-subhead { font: 600 18px/1.2 var(--font-head); letter-spacing: -.03em; margin: var(--s6) 0 var(--s3); }
+.admin-subhead.admin-subhead-sm { font-size: 16px; margin: var(--s4) 0 var(--s2); }
 
-/* status boxes */
-.admin-box { border: 1px solid var(--border-strong); border-radius: var(--radius-ctl); padding: var(--s3) var(--s4); margin: 0 0 var(--s4); background: var(--surface-2); }
+/* status messages: a coloured bar down the left, no frame */
+.admin-box { border: 0; border-left: 3px solid var(--border-strong); border-radius: 0; padding: var(--s2) var(--s4); margin: 0 0 var(--s4); background: transparent; }
 .admin-box > :last-child { margin-bottom: 0; }
-.admin-box-warn { border-color: var(--warning); }
-.admin-box-bad { border-color: var(--danger); }
-.admin-box-good { border-color: var(--success); }
-/* the colour is carried by the border and the mark; the words stay in the normal text colour so they read in both themes */
+.admin-box-warn { border-left-color: var(--warning); }
+.admin-box-bad { border-left-color: var(--danger); }
+.admin-box-good { border-left-color: var(--success); }
+/* the colour is carried by the bar and the mark; the words stay in the normal text colour so they read in both themes */
 .admin-box-bad > strong:first-child::before { content: "✕ "; color: var(--danger); }
 .admin-box-good > strong:first-child::before { content: "✓ "; color: var(--success); }
 .admin-box-warn > strong:first-child::before { content: "! "; color: var(--warning); }
 .admin-box ul { margin: var(--s2) 0 0; padding-left: 1.2em; }
-.admin-practice { border: 1px dashed var(--a3); border-radius: var(--radius-ctl); background: rgba(var(--a3-rgb), .08); padding: var(--s3) var(--s4); margin-bottom: var(--s4); display: flex; flex-wrap: wrap; gap: var(--s3) var(--s5); align-items: center; }
+.admin-practice { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s4); align-items: center; font-size: var(--fs-sm); color: var(--muted); }
 .admin-practice select { width: auto; min-width: 180px; }
-.admin-top { padding-bottom: 0; border-bottom: 0; }
 
 /* fields: the same look as the site's dropdowns */
 .admin-field { display: grid; gap: 6px; margin: 0 0 var(--s4); color: var(--subtle); font: var(--fs-2xs) var(--font-mono); letter-spacing: .06em; text-transform: uppercase; }
 .admin-field label { color: var(--subtle); }
 .admin-form { display: grid; gap: 0; align-content: start; }
-.practice-config input, .admin-field input, .admin-field textarea, .admin-table input[type=text], .admin-table input[type=url], .admin-field select, .admin-table select, .admin-box input[type=text] {
+.admin-field input, .admin-field textarea, .admin-table input[type=text], .admin-table input[type=url], .admin-field select, .admin-table select, .admin-box input[type=text] {
   width: 100%; min-width: 0; padding: 9px var(--s3); color: var(--text); background: var(--bg); border: 1px solid var(--border-strong); border-radius: var(--radius-ctl);
   font: var(--fs-sm) var(--font-body); text-transform: none; letter-spacing: 0; }
 .admin-field textarea { min-height: 96px; resize: vertical; }
-.practice-config input::placeholder, .admin-field input::placeholder, .admin-table input::placeholder { color: var(--subtle); }
-.practice-config input:focus-visible, .admin-field input:focus-visible, .admin-field textarea:focus-visible, .admin-table input:focus-visible, .admin-box input:focus-visible { border-color: var(--a1); box-shadow: 0 0 0 3px rgba(var(--a1-rgb), .16); outline: 0; }
-.practice-config .button { width: 100%; min-width: 0; margin-top: 3px; }
+.admin-field input::placeholder, .admin-table input::placeholder { color: var(--subtle); }
+.admin-field input:focus-visible, .admin-field textarea:focus-visible, .admin-table input:focus-visible, .admin-box input:focus-visible { border-color: var(--a1); box-shadow: 0 0 0 3px rgba(var(--a1-rgb), .16); outline: 0; }
 .admin-row { display: flex; flex-wrap: wrap; gap: 0 var(--s4); align-items: flex-start; }
 .admin-row > .admin-field { flex: 1 1 240px; }
-.admin-field .practice-config-note { text-transform: none; letter-spacing: 0; font: var(--fs-xs) var(--font-body); }
 .admin-check { display: flex; gap: var(--s3); align-items: flex-start; margin: var(--s3) 0; cursor: pointer; }
 .admin-check[hidden] { display: none; }
 .admin-check input { margin-top: 3px; }
 .admin-actions { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; margin-top: var(--s4); }
-.admin-danger { border-color: var(--danger); }
-.admin-danger:hover { border-color: var(--danger); color: var(--text); background: transparent; }
-.admin-drop { border: 1px dashed var(--border-strong); border-radius: var(--radius-ctl); padding: var(--s6) var(--s5); text-align: center; color: var(--muted); margin-bottom: var(--s5); }
+.admin-drop { border: 1px dashed var(--border-strong); border-radius: var(--radius-ctl); padding: var(--s5); text-align: center; color: var(--muted); margin-bottom: var(--s5); }
 .admin-drop.over { border-color: var(--a1); color: var(--a1); background: var(--accent-soft); }
 .admin-drop p { margin: 0 0 var(--s3); }
-.admin-upload { margin: 0 0 var(--s5); }
-.admin-upload .practice-card-top { gap: var(--s3); flex-wrap: wrap; }
-.admin-upload .practice-card-top .section-kicker { word-break: break-all; margin-right: auto; }
+.a-upload { border-top: 1px solid var(--border); padding: var(--s5) 0 var(--s4); }
+.a-upload-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2) var(--s4); margin: 0 0 var(--s4); }
+.a-upload-name { word-break: break-all; margin-right: auto; color: var(--text); }
 
 /* tables */
 .admin-table-wrap { overflow-x: auto; margin: 0 0 var(--s4); }
@@ -69,14 +92,10 @@ h4.admin-subhead { font-size: 16px; margin: var(--s4) 0 var(--s2); }
 .admin-badge.added { border-color: var(--success); box-shadow: inset 3px 0 0 var(--success); }
 .admin-badge.replaced { border-color: var(--a2); box-shadow: inset 3px 0 0 var(--a2); }
 .admin-badge.excluded { border-color: var(--warning); box-shadow: inset 3px 0 0 var(--warning); }
-.admin-notes { margin: 0 0 var(--s3); padding: var(--s3) var(--s4); border-left: 3px solid var(--a1); background: var(--accent-soft); border-radius: 0 var(--radius-ctl) var(--radius-ctl) 0; }
+.admin-notes { margin: 0 0 var(--s3); padding: var(--s2) var(--s4); border-left: 3px solid var(--a1); }
 .admin-notes ul { margin: var(--s1) 0 var(--s2); padding-left: 1.2em; }
 .admin-list { margin: var(--s2) 0 var(--s3); padding-left: 1.2em; }
 .admin-list li { margin: 2px 0; }
-.admin-stats { display: flex; flex-wrap: wrap; gap: var(--s3); margin: 0 0 var(--s4); }
-.admin-stat { border: 1px solid var(--border); border-radius: var(--radius-ctl); background: var(--surface); padding: var(--s2) var(--s4); min-width: 100px; }
-.admin-stat b { display: block; font: 700 1.5rem/1.2 var(--font-head); }
-.admin-stat span { font: 500 var(--fs-2xs) var(--font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
 .admin-steps { list-style: none; margin: 0 0 var(--s4); padding: 0; }
 .admin-steps li { padding: var(--s1) 0; font-family: var(--font-mono); font-size: var(--fs-sm); }
 .admin-steps li::before { content: '○ '; color: var(--subtle); }
@@ -105,7 +124,7 @@ details.admin-details > summary { cursor: pointer; font: 500 var(--fs-sm) var(--
 @media (max-width: 760px) {
   .admin-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .admin-table, .admin-table tbody, .admin-table tr, .admin-table td { display: block; width: 100%; }
-  .admin-table tr { border: 1px solid var(--border); border-radius: var(--radius-ctl); margin: 0 0 var(--s3); padding: var(--s2) var(--s3); background: var(--surface); }
+  .admin-table tr { border-top: 1px solid var(--border); margin: 0; padding: var(--s3) 0; }
   .admin-table td { border: 0; padding: var(--s1) 0; display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); gap: var(--s3); align-items: center; text-align: left; }
   .admin-table td.num { text-align: left; }
   .admin-table td::before { content: attr(data-label); font: 500 var(--fs-2xs) var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--subtle); }
@@ -114,13 +133,14 @@ details.admin-details > summary { cursor: pointer; font: 500 var(--fs-sm) var(--
   .admin-table td > .reader-tool { justify-self: start; }
   .admin-table caption { display: block; }
   .admin-preview { width: 100vw; max-width: 100vw; max-height: 100vh; height: 100vh; border-radius: 0; }
+  .a-top { padding-top: var(--s5); }
 }
 
 /* a plain .button is the outlined one; the bright one is .button-bright (as on the other pages) */
-.admin-section .button:not(.button-bright), .admin-practice .button:not(.button-bright) { background: transparent; color: var(--text); }
-.admin-section .button:not(.button-bright):hover { background: var(--accent-soft); border-color: var(--a1); color: var(--a1); }
-.admin-section a.button { text-decoration: none; }
-.admin-section .button:not(.button-bright):not(:disabled), .admin-practice .button:not(.button-bright):not(:disabled) { background: var(--surface-2); }
+.a-sec .button:not(.button-bright), .admin-practice .button:not(.button-bright) { background: transparent; color: var(--text); }
+.a-sec .button:not(.button-bright):hover { background: var(--accent-soft); border-color: var(--a1); color: var(--a1); }
+.a-sec a.button { text-decoration: none; }
+.a-sec .button:not(.button-bright):not(:disabled), .admin-practice .button:not(.button-bright):not(:disabled) { background: var(--surface-2); }
 
 /* tick boxes: an empty box has a clear outline and a tick fills it, so a box never looks switched off (only a really disabled one is dimmed) */
 .admin input[type=checkbox] { appearance: none; -webkit-appearance: none; display: inline-grid; place-content: center; flex: none; width: 20px; height: 20px; margin: 0; border: 2px solid var(--muted); border-radius: 5px; background: var(--bg); cursor: pointer; transition: background var(--dur-1), border-color var(--dur-1); }
@@ -129,10 +149,6 @@ details.admin-details > summary { cursor: pointer; font: 500 var(--fs-sm) var(--
 .admin input[type=checkbox]:checked::after { content: ""; width: 5px; height: 10px; border: solid var(--on-accent); border-width: 0 2px 2px 0; transform: translate(0, -1px) rotate(45deg); }
 .admin input[type=checkbox]:disabled { opacity: .4; cursor: not-allowed; }
 
-/* cards side by side line up (same height), and a card's title line has room under its rule */
-.admin .practice-layout { align-items: stretch; }
-.admin .practice-layout > .practice-config, .admin .practice-layout > .practice-card { align-content: start; }
-.admin .practice-card-top { margin-bottom: var(--s4); }
 .admin-table input[type=text], .admin-table input[type=url] { text-overflow: ellipsis; }
 .admin-table td .admin-badge { justify-self: start; }
 .admin-practice .reader-tool { background: var(--bg); color: var(--text); }
