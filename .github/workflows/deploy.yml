@@ -38,6 +38,9 @@ jobs:
       - name: Import logic tests
         run: node tests/import-core.test.js
 
+      - name: Admin page static checks
+        run: node tests/admin-static.js
+
       - name: Install the markdown renderer (pinned)
         run: python -m pip install markdown-it-py==4.3.0
 

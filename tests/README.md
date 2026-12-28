@@ -11,6 +11,8 @@ npm run test:narrow        # 8 widths × both themes × 10 pages, header collaps
 npm run test:links         # no browser: every internal link, chapter id, glossary anchor and catalogue entry resolves
 npm run test:import       # import logic (splitting, ids, matching, audio, warnings); no browser, no dependencies
 npm run test:import-e2e   # applies real imports to a copy of the site, runs the real build and the link check; needs Python + markdown-it-py (PYTHON=… to choose)
+npm run test:admin-static # admin page promises, no browser: policy in a <meta> tag, no storage, no forcing, no HTML injection, not linked from the site (also runs in the deploy workflow)
+npm run test:admin        # the admin page in a browser against a pretend GitHub (tests/fake-github.js): sign-in, new topic, keeping decisions, replaces picker, removals, stale branch, failed build, practice mode
 npm run test:home          # home page top panel and every computed count: the real topics, plus 4 and 5 topics injected in the browser only
 npm run test:responsive    # 11 pages × 8 widths × light+dark: overflow, clipping, tiny targets, tiny text, <h1> count
 npm run test:a11y          # axe-core, WCAG 2.2 AA + best practices
@@ -18,6 +20,8 @@ npm run test:audio-size    # YouTube player must be ≥ 200×200 and unobscured 
 npm run bench              # particle frame pacing under CPU throttling (set CORES=8 to start at full quality)
 npm run lighthouse         # set CHROME_PATH if Chrome is not found
 ```
+
+Trying the admin page yourself: run `npm run serve` and open http://localhost:8080/admin.html, then press **Start practice mode**. It uses `fake-github.js`, a pretend GitHub inside the page: no token, no network, your repository is never touched (reload to reset; the banner lets you rehearse a failing build, or someone else pushing first). Practice mode appears only on localhost and `tests/` is left out of the deployed site.
 
 Known limits: Chromium only; no real iOS/Android; YouTube is stubbed (the tests check *our* logic, not YouTube's);
 timing numbers are noisy on a single-core or software-rendered machine (compare A/B runs, don't trust one run).

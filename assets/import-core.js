@@ -363,6 +363,7 @@
     first.body = body; first.defs = defs;
     if (title) { first.rawTitle = String(title).trim(); first.title = plainText(first.rawTitle) || first.rawTitle; first.injected = 0; }
     first.merged = drafts.map(function (d) { return d.key; });
+    first.parts = drafts.reduce(function (all, d) { return all.concat(d.parts || [d.key]); }, []);      // the original split keys, so a merge can be undone even after merging merged sections
     first.mergeCapped = capped;
     return finishDraft(first);
   }
@@ -378,7 +379,7 @@
     var topic = { id: next, slug: 'book-' + next, title: title, subtitle: tagline, description: description, tagline: tagline,
       accent: ACCENTS[(next - 1) % ACCENTS.length], managed: true, nextSection: 1, sources: {}, chapters: [] };
     var all = clone(books); all.push(topic);
-    return { ok: true, topic: topic, books: all, ops: [{ path: BOOKS_PATH, content: serializeBooks(all) }] };
+    return { ok: true, topic: topic, books: all };      // no file changes here on purpose: a topic is only ever published together with its first file (planNewTopic)
   }
 
   function serializeBooks(books) { return JSON.stringify(books, null, 2) + '\n'; }
@@ -440,7 +441,7 @@
        { books, files?: {path: text}, paths?: [existing file paths] }   files needs assets/audio-links.js when audio changes,
        resources/04_glossary.md for the glossary check, and a section's .md to tell "replaced" from "unchanged". */
   function planImport(state, req) {
-    var plan = { ok: true, topicId: req.topicId, blocked: [], warnings: [], books: null, ops: [],
+    var plan = { ok: true, topicId: req.topicId, blocked: [], warnings: [], books: null, ops: [], sources: [],
       report: { added: [], replaced: [], unchanged: [], removed: [], excluded: [], unpublished: [], audio: { added: [], replaced: [], removed: [] }, order: [] } };
     function block(msg) { plan.ok = false; plan.blocked.push(msg); }
     var files = state.files || {}, paths = state.paths ? state.paths.slice() : null;
@@ -460,16 +461,28 @@
     var seenNames = {};
 
     var sources = req.sources || [];
+    // Which existing file does each upload replace?  undefined/null = the file with the same name (if any); '' = none, it is a new file.
+    var existingFiles = {}; regular.forEach(function (c) { existingFiles[c.sourceFile] = true; });
+    function resolveReplaces(src) { var n = String(src.name || '').trim(); return src.replaces == null ? n : String(src.replaces); }
+    var claimed = {};
+    sources.forEach(function (src) { var r = resolveReplaces(src); if (r) claimed[r] = (claimed[r] || 0) + 1; });
+    sources.forEach(function (src) {
+      var n = String(src.name || '').trim(), r = resolveReplaces(src);
+      if (r && claimed[r] > 1) block('More than one upload replaces "' + r + '". Each existing file can be replaced by one upload only.');
+      if (r && r !== n && !existingFiles[r]) block('"' + n + '" was set to replace "' + r + '", but this topic has no file with that name.');
+      if (r !== n && existingFiles[n] && !claimed[n]) block('This topic already has a file called "' + n + '". Choose it under "Replaces", or rename your file.');
+    });
     sources.forEach(function (src) {
       var name = String(src.name || '').trim();
       if (!name || /[\\/]/.test(name)) { block('A file name is missing or contains a folder path: "' + name + '".'); return; }
       if (seenNames[name]) { block('The file "' + name + '" appears twice in this import.'); return; }
       seenNames[name] = true;
-      var replaces = src.replaces ? String(src.replaces) : name;
-      var old = regular.filter(function (c) { return c.sourceFile === replaces; });
+      var replaces = resolveReplaces(src);
+      var old = replaces ? regular.filter(function (c) { return c.sourceFile === replaces; }) : [];
+      var srcOut = { name: name, replaces: replaces, drafts: {} }; plan.sources.push(srcOut);
       var drafts = (src.drafts || []);
       var active = drafts.filter(function (d) { return !d.excluded; });
-      drafts.filter(function (d) { return d.excluded; }).forEach(function (d) { plan.report.excluded.push({ source: name, title: d.title, words: d.words }); });
+      drafts.filter(function (d) { return d.excluded; }).forEach(function (d) { srcOut.drafts[d.key] = { status: 'excluded' }; plan.report.excluded.push({ source: name, title: d.title, words: d.words }); });
       (src.unpublished || []).forEach(function (u) { plan.report.unpublished.push({ source: name, kind: u.kind, line: u.line, text: u.text, words: u.words }); });
       (src.warnings || []).forEach(function (w) {
         if (RECHECKED[w.code]) return;                                   // recomputed below against the final state of the whole site
@@ -512,9 +525,9 @@
         var oldText = o && files[o.file] != null ? eol(files[o.file]) : null;
         var sameText = oldText !== null && oldText.trim() === d.md.trim();
         var info = { id: id, title: d.title, source: name, words: d.words, file: file };
-        if (!o) { plan.report.added.push(info); writes[file] = d.md; }
-        else if (sameText && o.title === d.title) plan.report.unchanged.push(info);
-        else { info.was = o.title; info.verified = oldText !== null; plan.report.replaced.push(info); if (!sameText) writes[file] = d.md; }
+        if (!o) { plan.report.added.push(info); writes[file] = d.md; srcOut.drafts[d.key] = { status: 'added', id: id }; }
+        else if (sameText && o.title === d.title) { plan.report.unchanged.push(info); srcOut.drafts[d.key] = { status: 'unchanged', id: id }; }
+        else { info.was = o.title; info.verified = oldText !== null; plan.report.replaced.push(info); srcOut.drafts[d.key] = { status: 'replaced', id: id, was: o.title }; if (!sameText) writes[file] = d.md; }
         if (!o || !sameText) writes[file] = d.md;
         draftIds[d.key] = id; changedIds[id] = true;
         seq.push(rec);
@@ -538,7 +551,7 @@
       var at = firstOld < 0 ? rest.length : regular.slice(0, firstOld).filter(function (c) { return c.sourceFile !== replaces; }).length;
       regular = rest.slice(0, at).concat(seq, rest.slice(at));
       if (replaces !== name) delete meta[replaces];
-      meta[name] = { level: src.level === 2 ? 2 : 1, excluded: drafts.filter(function (d) { return d.excluded; }).map(function (d) { return d.sourceHeadings[0]; }) };
+      meta[name] = { level: src.level === 2 ? 2 : 1, excluded: drafts.filter(function (d) { return d.excluded; }).reduce(function (all, d) { return all.concat(d.sourceHeadings); }, []) };
     });
 
     (req.removeSources || []).forEach(function (name) {
@@ -576,6 +589,7 @@
     } else if (paths) {                                           // no sections left: the complete book and its generated pieces go too
       paths.forEach(function (p) { if (p.indexOf('chapters/b' + N + '-00-complete-book.') === 0) deletes.push(p); });
     }
+    if (!regular.length && removedIds.length) plan.warnings.push({ code: 'topic-empty', message: 'This leaves the topic "' + topic.title + '" with no sections. It stays on the site as an empty topic until you add a file.' });
     topic.chapters = (entry ? [entry] : []).concat(regular);
     topic.nextSection = nextNum;
     var lastId = regular.reduce(function (m, c) { return Math.max(m, sectionNumber(c.id)); }, 0);
@@ -651,8 +665,100 @@
     return out;
   }
 
+  /* ------------------------------------------------------------------ 4. helpers for the admin page */
+  // Which split level fits this file? (the person can always change it)
+  function suggestLevel(input) {
+    var lines = frontMatter(eol(input)).body.split('\n'), c1 = 0, c2 = 0;
+    scan(lines).headings.forEach(function (h) { if (h.level === 1) c1++; else if (h.level === 2) c2++; });
+    if (c1 >= 3 || (c1 >= 2 && c2 < 4)) return 1;
+    return c2 >= 2 ? 2 : 1;
+  }
+
+  // The files of a topic that uploads can replace, in the order the topic shows them.
+  function topicFiles(topic) {
+    var out = [], seen = {};
+    ((topic && topic.chapters) || []).forEach(function (c) {
+      if (c.kind === 'full-book' || !c.sourceFile) return;
+      if (!seen[c.sourceFile]) { seen[c.sourceFile] = { name: c.sourceFile, level: ((topic.sources || {})[c.sourceFile] || {}).level || 1, sections: 0, words: 0 }; out.push(seen[c.sourceFile]); }
+      seen[c.sourceFile].sections++; seen[c.sourceFile].words += c.words || 0;
+    });
+    return out;
+  }
+
+  // Guess which existing file an upload replaces: the same name, else the file whose headings overlap most.
+  function suggestReplaces(topic, fileName, drafts) {
+    var files = topicFiles(topic);
+    if (files.some(function (f) { return f.name === fileName; })) return { replaces: fileName, how: 'name' };
+    var keys = {}; (drafts || []).forEach(function (d) { (d.sourceKeys || []).forEach(function (k) { keys[k] = true; }); });
+    var mine = Object.keys(keys), best = null;
+    files.forEach(function (f) {
+      var theirs = {};
+      topic.chapters.forEach(function (c) { if (c.sourceFile === f.name) (c.sourceHeadings || [c.title]).forEach(function (h) { theirs[headingKey(h)] = true; }); });
+      var their = Object.keys(theirs), hits = mine.filter(function (k) { return theirs[k]; }).length, score = hits / Math.max(mine.length, their.length, 1);
+      if (hits && score >= 0.5 && (!best || score > best.score)) best = { replaces: f.name, how: 'headings', score: score };
+    });
+    return best || { replaces: '', how: 'new' };
+  }
+
+  // Re-applies what the person decided the last time this file was imported: merged sections, renamed titles, removed sections.
+  // Returns the drafts (file order; a merged section sits where its first part is) and a list of notes to show.
+  function rememberedEdits(topic, oldName, split) {
+    var drafts = split.sections.slice(), notes = [];
+    if (!topic || !topic.managed || !oldName) return { drafts: drafts, notes: notes };
+    var old = (topic.chapters || []).filter(function (c) { return c.kind !== 'full-book' && c.sourceFile === oldName; });
+    var used = {}, excludedKeys = {};
+    ((topic.sources || {})[oldName] || {}).excluded && topic.sources[oldName].excluded.forEach(function (h) { var k = headingKey(h); excludedKeys[k] = (excludedKeys[k] || 0) + 1; });
+    old.forEach(function (o) {
+      var heads = o.sourceHeadings && o.sourceHeadings.length ? o.sourceHeadings : [o.title], found = [];
+      heads.forEach(function (h) {
+        var k = headingKey(h), d = drafts.filter(function (x) { return !used[x.key] && !x.merged && x.sourceKeys.indexOf(k) >= 0; })[0];
+        if (d) { used[d.key] = true; found.push(d); }
+      });
+      if (!found.length) return;
+      var firstHeading = plainText(heads[0]), renamed = o.title !== firstHeading && heads[0].charAt(0) !== '(';
+      var result;
+      if (found.length >= 2) {
+        result = mergeDrafts(found, renamed ? o.title : undefined);
+        var at = drafts.indexOf(found[0]);
+        drafts = drafts.filter(function (x) { return found.indexOf(x) < 0 || x === found[0]; });
+        drafts[drafts.indexOf(found[0])] = result;
+        notes.push({ kind: 'merge', title: result.title, parts: found.map(function (d) { return d.title; }) });
+        if (found.length < heads.length) notes.push({ kind: 'merge-partial', title: result.title, message: 'You had merged ' + heads.length + ' sections into "' + o.title + '"; only ' + found.length + ' of those headings are still in the file.' });
+      } else {
+        if (heads.length > 1) notes.push({ kind: 'merge-partial', title: o.title, message: 'You had merged ' + heads.length + ' sections into "' + o.title + '"; only one of those headings is still in the file, so nothing is merged now.' });
+        else if (renamed && o.title !== found[0].title) {
+          result = renameDraft(found[0], o.title);
+          drafts[drafts.indexOf(found[0])] = result;
+          notes.push({ kind: 'rename', from: found[0].title, to: o.title });
+        }
+      }
+    });
+    drafts.forEach(function (d, i) {
+      if (used[d.key] || d.merged || d.sourceKeys.length !== 1) return;
+      var k = d.sourceKeys[0];
+      if (excludedKeys[k] > 0) { excludedKeys[k]--; drafts[i] = excludeDraft(d, true); notes.push({ kind: 'exclude', title: d.title }); }
+    });
+    return { drafts: drafts, notes: notes };
+  }
+
+  /* ------------------------------------------------------------------ 5. a new topic together with its first file */
+  // createTopic + planImport as ONE plan. A topic is never published empty: if no section would be added, the plan is blocked.
+  function planNewTopic(state, info, sources, extra) {
+    var ct = createTopic(state.books, info);
+    if (!ct.ok) return { ok: false, topicId: null, blocked: ct.errors, warnings: [], books: null, ops: [], sources: [], newTopic: true, report: null };
+    var st = Object.assign({}, state, { books: ct.books });
+    var plan = planImport(st, Object.assign({ topicId: ct.topic.id, sources: sources || [] }, extra || {}));
+    plan.newTopic = true; plan.topic = ct.topic;
+    if (!plan.report.added.length) {
+      plan.ok = false; plan.books = null; plan.ops = [];
+      plan.blocked.push('A new topic must be published together with its first file. Add a file that makes at least one section.');
+    }
+    return plan;
+  }
+
   return {
     MAX_SECTION_ID: MAX_SECTION_ID,
+    suggestLevel: suggestLevel, topicFiles: topicFiles, suggestReplaces: suggestReplaces, rememberedEdits: rememberedEdits, planNewTopic: planNewTopic,
     splitMarkdown: splitMarkdown, renameDraft: renameDraft, excludeDraft: excludeDraft, mergeDrafts: mergeDrafts,
     checkTerms: checkTerms, glossarySlugs: glossarySlugs,
     createTopic: createTopic, planImport: planImport, applyOps: applyOps, serializeBooks: serializeBooks,
