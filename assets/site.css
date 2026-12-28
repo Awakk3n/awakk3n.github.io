@@ -166,6 +166,10 @@ body {
 }
 /* The atmosphere lives on a fixed layer so scrolling never repaints a gradient. */
 body::before { content: ""; position: fixed; inset: 0; z-index: var(--z-page); pointer-events: none; background: var(--page-bg); }
+/* A short page (404, Search before any query, Privacy) is at least one screen tall, so the footer sits at the bottom, not mid-screen. */
+body { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
+body > main { flex: 1 0 auto; }
+body > .site-footer { flex-shrink: 0; margin-top: auto; }
 .theme-switching *, .theme-switching *::before, .theme-switching *::after { transition: none !important; }
 
 a { color: inherit; }

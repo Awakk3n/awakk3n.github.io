@@ -472,7 +472,7 @@
        resources/04_glossary.md for the glossary check, and a section's .md to tell "replaced" from "unchanged". */
   function planImport(state, req) {
     var plan = { ok: true, topicId: req.topicId, blocked: [], warnings: [], books: null, ops: [], sources: [],
-      report: { added: [], replaced: [], unchanged: [], removed: [], excluded: [], unpublished: [], audio: { added: [], replaced: [], removed: [] }, order: [] } };
+      report: { added: [], replaced: [], unchanged: [], removed: [], excluded: [], unpublished: [], audio: { added: [], replaced: [], removed: [] }, order: [], renamed: [], reordered: false } };
     function block(msg) { plan.ok = false; plan.blocked.push(msg); }
     var files = state.files || {}, paths = state.paths ? state.paths.slice() : null;
     var hasPath = function (p) { return paths ? paths.indexOf(p) >= 0 : false; };
@@ -494,7 +494,7 @@
       }
     }
     var regular = topic.chapters.filter(function (c) { return c.kind !== 'full-book'; });
-    var oldById = {}; regular.forEach(function (c) { oldById[c.id] = c; });
+    var oldById = {}, oldOrder = regular.map(function (c) { return c.id; }); regular.forEach(function (c) { oldById[c.id] = c; });
     var meta = topic.sources || (topic.sources = {});
     var nextNum = Math.max(Number(topic.nextSection) || 1, regular.reduce(function (m, c) { return Math.max(m, sectionNumber(c.id)); }, 0) + 1);
     var glossary = state.glossary || (files[GLOSSARY_PATH] ? glossarySlugs(files[GLOSSARY_PATH]) : null);
@@ -505,6 +505,7 @@
     var sources = req.sources || [];
     // Which existing file does each upload replace?  undefined/null = the file with the same name (if any); '' = none, it is a new file.
     var existingFiles = {}; regular.forEach(function (c) { existingFiles[c.sourceFile] = true; });
+    Object.keys(meta).forEach(function (n) { if (meta[n] && (meta[n].excluded || []).length) existingFiles[n] = true; });   // a file with every section deleted
     function resolveReplaces(src) { var n = String(src.name || '').trim(); return src.replaces == null ? n : String(src.replaces); }
     var claimed = {};
     sources.forEach(function (src) { var r = resolveReplaces(src); if (r) claimed[r] = (claimed[r] || 0) + 1; });
@@ -591,14 +592,30 @@
       regular.forEach(function (c, i) { if (firstOld < 0 && c.sourceFile === replaces) firstOld = i; });
       var rest = regular.filter(function (c) { return c.sourceFile !== replaces; });
       var at = firstOld < 0 ? rest.length : regular.slice(0, firstOld).filter(function (c) { return c.sourceFile !== replaces; }).length;
-      regular = rest.slice(0, at).concat(seq, rest.slice(at));
+      if (firstOld < 0 || src.useFileOrder) regular = rest.slice(0, at).concat(seq, rest.slice(at));     // a new file, or "follow this file's order"
+      else {
+        // otherwise the order on the site is kept: sections that are already there stay in their places; a new section goes right
+        // after the section that comes before it in the file (or just before the first one that was already there)
+        var recById = {}, matchedIds = {}; seq.forEach(function (r) { recById[r.id] = r; if (oldById[r.id]) matchedIds[r.id] = true; });
+        var out = regular.filter(function (c) { return c.sourceFile !== replaces || recById[c.id]; }).map(function (c) { return recById[c.id] || c; });
+        var keptBefore = regular.slice(0, firstOld).filter(function (c) { return c.sourceFile !== replaces || recById[c.id]; }).length;
+        var idxOf = function (id) { for (var q = 0; q < out.length; q++) if (out[q].id === id) return q; return -1; };
+        var prevId = null, firstMatched = seq.filter(function (r) { return matchedIds[r.id]; })[0];
+        seq.forEach(function (r) {
+          if (idxOf(r.id) >= 0) { prevId = r.id; return; }
+          var pos = prevId ? idxOf(prevId) + 1 : firstMatched ? idxOf(firstMatched.id) : keptBefore;
+          out.splice(pos, 0, r); prevId = r.id;
+        });
+        regular = out;
+      }
       if (replaces !== name) delete meta[replaces];
       meta[name] = { level: src.level === 2 ? 2 : src.level === 0 ? 0 : 1, excluded: drafts.filter(function (d) { return d.excluded; }).reduce(function (all, d) { return all.concat(d.sourceHeadings); }, []) };
     });
 
     (req.removeSources || []).forEach(function (name) {
       var gone = regular.filter(function (c) { return c.sourceFile === name; });
-      if (!gone.length) { plan.warnings.push({ code: 'nothing-to-remove', message: 'No sections came from "' + name + '".' }); }
+      if (!gone.length && meta[name] && (meta[name].excluded || []).length) { /* forgetting a file whose sections were all deleted: nothing to remove, the memory goes */ }
+      else if (!gone.length) { plan.warnings.push({ code: 'nothing-to-remove', message: 'No sections came from "' + name + '".' }); }
       gone.forEach(function (o) { removedIds.push(o.id); plan.report.removed.push({ id: o.id, title: o.title, source: name, words: o.words }); });
       regular = regular.filter(function (c) { return c.sourceFile !== name; });
       delete meta[name];
@@ -617,6 +634,39 @@
       m.excluded = (m.excluded || []).concat(c.sourceHeadings && c.sourceHeadings.length ? c.sourceHeadings : [c.title]);
     });
 
+    // --- renamed sections: the title changes now, and is remembered (titleEdited) so a re-upload keeps it
+    var renamed = [];
+    Object.keys(req.rename || {}).forEach(function (id) {
+      var c = regular.filter(function (x) { return x.id === id; })[0], raw = String(req.rename[id] == null ? '' : req.rename[id]).trim();
+      if (!c) { if (removedIds.indexOf(id) < 0) block('There is no section ' + id + ' to rename.'); return; }
+      if (!raw) { block('A section needs a title ("' + c.title + '" was left empty).'); return; }
+      if (raw.length > 200) { block('The title of "' + c.title + '" is longer than 200 characters.'); return; }
+      var title = plainText(raw) || raw;
+      if (raw === c.title) return;
+      if (sources.some(function (sr) { return resolveReplaces(sr) === c.sourceFile || String(sr.name || '').trim() === c.sourceFile; })) {
+        block('"' + c.title + '" cannot be renamed in the same publish that uploads its file (' + c.sourceFile + '). Publish one, then the other; a rename is kept when the file is uploaded again.'); return;
+      }
+      var text = files[c.file] != null ? eol(files[c.file]) : null;
+      if (text === null) { block('The text of "' + c.title + '" (' + c.file + ') could not be read, so it cannot be renamed.'); return; }
+      if (!/^# /.test(text)) { block('"' + c.title + '" does not start with a "# title" line, so it cannot be renamed here.'); return; }
+      writes[c.file] = text.replace(/^# .*/, function () { return '# ' + raw.replace(/\s+/g, ' '); });
+      renamed.push({ id: id, from: c.title, to: title });
+      c.title = title; c.titleEdited = true; changedIds[id] = true;
+    });
+    plan.report.renamed = renamed;
+
+    // --- reordered sections: the listed ones swap places among the places they already occupy (a section not listed stays where it is)
+    if (req.reorder && req.reorder.length) {
+      var want = req.reorder.slice(), seenIds = {};
+      want.forEach(function (id) { if (!oldById[id]) block('There is no section ' + id + ' to move.'); if (seenIds[id]) block(id + ' is listed twice in the new order.'); seenIds[id] = true; });
+      var live = want.filter(function (id) { return regular.some(function (c) { return c.id === id; }); });
+      var slots = []; regular.forEach(function (c, i) { if (seenIds[c.id]) slots.push(i); });
+      var before = regular.map(function (c) { return c.id; }), byIdNow = {}; regular.forEach(function (c) { byIdNow[c.id] = c; });
+      var next = regular.slice(); slots.forEach(function (slot, k) { next[slot] = byIdNow[live[k]]; });
+      regular = next;
+      plan.report.reordered = before.filter(function (id) { return seenIds[id]; }).join() !== regular.map(function (c) { return c.id; }).filter(function (id) { return seenIds[id]; }).join();
+    }
+
     // --- optional explicit order of the whole topic
     if (req.order) {
       var ids = regular.map(function (c) { return c.id; }), want = req.order.slice();
@@ -627,6 +677,9 @@
     // --- numbers by position; ids never change
     regular.forEach(function (c, i) { c.num = i + 1; c.label = pad2(i + 1); });
     plan.report.order = regular.map(function (c) { return { id: c.id, label: c.label, title: c.title }; });
+    // did the sections that were already there change places relative to each other? (a move, or a file's own order being followed)
+    var nowIds = regular.map(function (c) { return c.id; });
+    plan.report.reordered = oldOrder.filter(function (id) { return nowIds.indexOf(id) >= 0; }).join() !== nowIds.filter(function (id) { return oldOrder.indexOf(id) >= 0; }).join();
 
     // --- removed sections: their files go, and so does their audio
     removedIds.forEach(function (id) {
@@ -743,6 +796,12 @@
       if (!seen[c.sourceFile]) { seen[c.sourceFile] = { name: c.sourceFile, level: (function (lv) { return lv == null ? 1 : lv; })(((topic.sources || {})[c.sourceFile] || {}).level), sections: 0, words: 0 }; out.push(seen[c.sourceFile]); }
       seen[c.sourceFile].sections++; seen[c.sourceFile].words += c.words || 0;
     });
+    // a file whose sections were all deleted is still known: uploading it again must keep them deleted (or let the person bring some back)
+    var meta = (topic && topic.sources) || {};
+    Object.keys(meta).forEach(function (name) {
+      if (seen[name] || !meta[name] || !(meta[name].excluded || []).length) return;
+      seen[name] = { name: name, level: meta[name].level == null ? 1 : meta[name].level, sections: 0, words: 0, emptied: true, leftOut: meta[name].excluded.length }; out.push(seen[name]);
+    });
     return out;
   }
 
@@ -808,7 +867,7 @@
   }
 
   /* ------------------------------------------------------------------ 5a. delete a topic made with the admin page */
-  function emptyReport() { return { added: [], replaced: [], unchanged: [], removed: [], excluded: [], unpublished: [], audio: { added: [], replaced: [], removed: [] }, order: [], details: [] }; }
+  function emptyReport() { return { added: [], replaced: [], unchanged: [], removed: [], excluded: [], unpublished: [], audio: { added: [], replaced: [], removed: [] }, order: [], details: [], renamed: [], reordered: false }; }
 
   function planDeleteTopic(state, topicId) {
     var plan = { ok: true, kind: 'delete-topic', topicId: topicId, blocked: [], warnings: [], books: null, ops: [], sources: [], report: emptyReport(), topic: null, fileCount: 0 };

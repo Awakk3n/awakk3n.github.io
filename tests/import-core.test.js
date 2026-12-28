@@ -238,9 +238,9 @@ test('ids are never reused: remove the last section, import a new one, it gets t
   assert.deepStrictEqual(addC.plan.report.added.map(r => r.id), ['book-4-ch-03']);
 });
 
-test('reordering the headings in the file changes positions, not ids', () => {
+test('reordering the headings in the file ("Use the file\'s order") changes positions, not ids', () => {
   const t = newTopic(), first = run(stateFor(t.books), { topicId: 4, sources: [src(drafts('# A\n\na\n\n# B\n\nb\n\n# C\n\nc\n', 1))] });
-  const { state, plan } = run(first.state, { topicId: 4, sources: [src(drafts('# C\n\nc\n\n# A\n\na\n\n# B\n\nb\n', 1))] });
+  const { state, plan } = run(first.state, { topicId: 4, sources: [src(drafts('# C\n\nc\n\n# A\n\na\n\n# B\n\nb\n', 1), 'notes.md', { useFileOrder: true })] });
   const ch = regularOf(state.books, 4);
   assert.deepStrictEqual(ch.map(c => c.title), ['C', 'A', 'B']);
   assert.deepStrictEqual(ch.map(c => c.id), ['book-4-ch-03', 'book-4-ch-01', 'book-4-ch-02']);
@@ -833,6 +833,119 @@ test('delete sections: a merged one remembers all its headings; deleting every s
   assert.strictEqual(regularOf(everything.state.books, 4).length, 0); assert(everything.plan.warnings.some(w => w.code === 'topic-empty'));
   const again = upload(everything.state, NOTES, 'notes.md', 2);
   assert(again.kept.drafts.every(d => d.excluded), 'every heading stays deleted after the file is uploaded again');
+});
+
+test('delete the last section of a file, upload the file again: it stays deleted, and can be brought back or forgotten', () => {
+  const s1 = topicWith(NOTES, 2), ids = regularOf(s1.state.books, 4).map(c => c.id);
+  const gone = run(s1.state, { topicId: 4, deleteSections: ids });
+  const topic = gone.state.books.find(b => b.id === 4);
+  assert.strictEqual(regularOf(gone.state.books, 4).length, 0);
+  // the page still knows the file (the way it picks "Replaces" and the split level for an upload)
+  const known = I.topicFiles(topic).find(f => f.name === 'notes.md');
+  assert(known && known.emptied && known.sections === 0 && known.leftOut === 4 && known.level === 2, JSON.stringify(known));
+  const split = I.splitMarkdown(NOTES, { level: 2, fileName: 'notes.md' });
+  const guess = I.suggestReplaces(topic, 'notes.md', split.sections);
+  assert.deepStrictEqual([guess.replaces, guess.how], ['notes.md', 'name']);
+  const kept = I.rememberedEdits(topic, guess.replaces, split);
+  assert(kept.drafts.length === 4 && kept.drafts.every(d => d.excluded), 'every heading stays deleted');
+  const again = run(gone.state, { topicId: 4, sources: [{ name: 'notes.md', level: 2, replaces: guess.replaces, drafts: kept.drafts, unpublished: split.unpublished, warnings: split.warnings }] });
+  assert.strictEqual(regularOf(again.state.books, 4).length, 0, 'nothing came back');
+  assert.strictEqual(again.plan.report.added.length, 0);
+  assert.deepStrictEqual(again.plan.report.excluded.map(x => x.title), ['Alpha', 'Beta', 'Gamma', 'Delta']);
+  // bring one back: it is published as a new section with a new number, never an old id
+  const back = kept.drafts.map(d => d.title === 'Beta' ? I.excludeDraft(d, false) : d);
+  const brought = run(gone.state, { topicId: 4, sources: [{ name: 'notes.md', level: 2, replaces: 'notes.md', drafts: back, unpublished: split.unpublished, warnings: split.warnings }] });
+  const now = regularOf(brought.state.books, 4);
+  assert.deepStrictEqual(now.map(c => c.title), ['Beta']);
+  assert(!ids.includes(now[0].id), 'a deleted section number is not handed out again');
+  assert.deepStrictEqual(brought.state.books.find(b => b.id === 4).sources['notes.md'].excluded.sort(), ['Alpha', 'Delta', 'Gamma']);
+  // "forget this file": the memory goes without a warning, so the whole file comes in again next time
+  const forgot = run(gone.state, { topicId: 4, removeSources: ['notes.md'] });
+  assert(!forgot.plan.warnings.some(w => w.code === 'nothing-to-remove') && !forgot.state.books.find(b => b.id === 4).sources['notes.md']);
+  assert(!I.topicFiles(forgot.state.books.find(b => b.id === 4)).some(f => f.name === 'notes.md'));
+  // a file that was never fully deleted is listed as before
+  assert(!I.topicFiles(s1.state.books.find(b => b.id === 4)).some(f => f.emptied));
+});
+
+const ABC = '# A\n\na\n\n# B\n\nb\n\n# C\n\nc\n';
+function abc() { return run(stateFor(newTopic().books), { topicId: 4, sources: [src(drafts(ABC, 1))] }); }
+const titlesOf = (st) => regularOf(st.books, 4).map(c => c.title);
+
+test('rename a published section: the title and its file change, ids and order stay, and a re-upload keeps the new title', () => {
+  const s1 = abc(), b = regularOf(s1.state.books, 4)[1];
+  const p = run(s1.state, { topicId: 4, rename: { [b.id]: '  Better   name ' } });
+  assert.deepStrictEqual(titlesOf(p.state), ['A', 'Better name', 'C']);
+  assert.deepStrictEqual(idsOf(p.state.books, 4), idsOf(s1.state.books, 4));
+  assert.deepStrictEqual(p.plan.report.renamed, [{ id: b.id, from: 'B', to: 'Better name' }]);
+  assert(/^# Better name\n/.test(p.state.files[b.file]) && /\nb\n/.test(p.state.files[b.file]), 'only the first line changed');
+  assert.strictEqual(regularOf(p.state.books, 4)[1].titleEdited, true);
+  assert(Object.keys(p.plan.report).includes('renamed'));
+  // upload the original file again: the section is matched by its heading and keeps the new title
+  const u = upload(p.state, ABC, 'notes.md', 1), again = run(p.state, { topicId: 4, sources: [u.source] });
+  assert.deepStrictEqual(titlesOf(again.state), ['A', 'Better name', 'C']);
+  assert.deepStrictEqual(idsOf(again.state.books, 4), idsOf(s1.state.books, 4));
+  assert.strictEqual(again.plan.report.added.length, 0);
+});
+
+test('rename: empty and over-long titles, unknown ids, and "rename + upload the same file" are blocked; a no-op changes nothing', () => {
+  const s1 = abc(), [a, b] = regularOf(s1.state.books, 4);
+  assert(!I.planImport(s1.state, { topicId: 4, rename: { [a.id]: '   ' } }).ok);
+  assert(!I.planImport(s1.state, { topicId: 4, rename: { [a.id]: 'x'.repeat(201) } }).ok);
+  assert(!I.planImport(s1.state, { topicId: 4, rename: { 'book-4-ch-77': 'Nope' } }).ok);
+  const both = I.planImport(s1.state, { topicId: 4, rename: { [a.id]: 'New' }, sources: [upload(s1.state, ABC, 'notes.md', 1).source] });
+  assert(!both.ok && /same publish/.test(both.blocked.join()));
+  const same = run(s1.state, { topicId: 4, rename: { [b.id]: 'B' } });
+  assert.strictEqual(same.plan.report.renamed.length, 0);
+  assert.deepStrictEqual(same.plan.ops.filter(o => !o.delete && s1.state.files[o.path] !== o.content), []);
+  assert(!I.planImport({ books: realBooks }, { topicId: 1, rename: { 'book-1-ch-01': 'x' } }).ok, 'the originals cannot be renamed');
+});
+
+test('reorder published sections: the listed ones swap places, ids stay, numbers follow the place; unknown or repeated ids are blocked', () => {
+  const s1 = abc(), [a, b, c] = regularOf(s1.state.books, 4).map(x => x.id);
+  const p = run(s1.state, { topicId: 4, reorder: [c, a, b] });
+  assert.deepStrictEqual(titlesOf(p.state), ['C', 'A', 'B']);
+  assert.deepStrictEqual(idsOf(p.state.books, 4), [c, a, b]);
+  assert.deepStrictEqual(regularOf(p.state.books, 4).map(x => x.label), ['01', '02', '03']);
+  assert.strictEqual(p.plan.report.reordered, true);
+  assert.strictEqual(run(s1.state, { topicId: 4, reorder: [a, b, c] }).plan.report.reordered, false);
+  // only some listed: they use the places they already hold
+  assert.deepStrictEqual(idsOf(run(s1.state, { topicId: 4, reorder: [c, a] }).state.books, 4), [c, b, a]);
+  assert(!I.planImport(s1.state, { topicId: 4, reorder: [a, 'book-4-ch-77'] }).ok);
+  assert(!I.planImport(s1.state, { topicId: 4, reorder: [a, a] }).ok);
+});
+
+test('re-upload keeps the order you made on the site; a new section goes after the one before it in the file; "Use the file\'s order" follows the file', () => {
+  const s1 = abc(), [a, b, c] = regularOf(s1.state.books, 4).map(x => x.id);
+  const moved = run(s1.state, { topicId: 4, reorder: [c, a, b] });            // site order C, A, B; the file says A, B, C
+  const same = run(moved.state, { topicId: 4, sources: [upload(moved.state, ABC, 'notes.md', 1).source] });
+  assert.deepStrictEqual(titlesOf(same.state), ['C', 'A', 'B'], 'unchanged file, unchanged order');
+  assert.strictEqual(same.plan.report.unchanged.length, 3);
+  // a new section "A2" after A in the file lands right after A on the site, not at the end
+  const withNew = ABC.replace('# B', '# A2\n\na2\n\n# B');
+  const grown = run(moved.state, { topicId: 4, sources: [upload(moved.state, withNew, 'notes.md', 1).source] });
+  assert.deepStrictEqual(titlesOf(grown.state), ['C', 'A', 'A2', 'B']);
+  assert.deepStrictEqual(idsOf(grown.state.books, 4).slice(0, 2).concat(idsOf(grown.state.books, 4)[3]), [c, a, b]);
+  assert.strictEqual(grown.plan.report.added.length, 1);
+  // a new section at the very top of the file goes just before the first section that was already there
+  const top = run(moved.state, { topicId: 4, sources: [upload(moved.state, '# Z\n\nz\n\n' + ABC, 'notes.md', 1).source] });
+  assert.deepStrictEqual(titlesOf(top.state), ['C', 'Z', 'A', 'B']);
+  // "Use the file's order"
+  const follow = run(moved.state, { topicId: 4, sources: [Object.assign(upload(moved.state, ABC, 'notes.md', 1).source, { useFileOrder: true })] });
+  assert.deepStrictEqual(titlesOf(follow.state), ['A', 'B', 'C']);
+  // another file's sections keep their places when this file is replaced
+  const two = run(moved.state, { topicId: 4, sources: [src(drafts('# X\n\nx\n', 1, 'other.md'), 'other.md')] });
+  const upd = run(two.state, { topicId: 4, sources: [upload(two.state, withNew, 'notes.md', 1).source] });
+  assert.deepStrictEqual(titlesOf(upd.state), ['C', 'A', 'A2', 'B', 'X']);
+  // a removed heading drops out, the rest keep their places
+  const less = run(moved.state, { topicId: 4, sources: [upload(moved.state, '# A\n\na\n\n# C\n\nc\n', 'notes.md', 1).source] });
+  assert.deepStrictEqual(titlesOf(less.state), ['C', 'A']);
+});
+
+test('a rename, a move and a deletion in one publish', () => {
+  const s1 = abc(), [a, b, c] = regularOf(s1.state.books, 4).map(x => x.id);
+  const p = run(s1.state, { topicId: 4, rename: { [c]: 'Cee' }, reorder: [c, b, a], deleteSections: [b] });
+  assert.deepStrictEqual(titlesOf(p.state), ['Cee', 'A']);
+  assert.deepStrictEqual(regularOf(p.state.books, 4).map(x => x.label), ['01', '02']);
 });
 
 test('delete a section: unknown ids and "delete + upload the same file" are blocked', () => {

@@ -1,31 +1,26 @@
 <!DOCTYPE html>
 <html lang="en" data-theme="dark">
 <head>
-  <meta charset="utf-8">
-  <!-- GitHub Pages cannot send HTTP headers, so the security policy is set here. It lets this page load only its own files and talk only to api.github.com.
-       (frame-ancestors cannot be set from a meta tag; the page does not need it: it never changes anything without a click.) -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com; base-uri 'none'; form-action 'none'">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="referrer" content="no-referrer">
-  <meta name="robots" content="noindex, nofollow, noarchive">
-  <meta name="theme-color" content="#080d14">
-  <title>Admin · The Product Field</title>
-  <link rel="icon" href="assets/favicon.png" type="image/png">
-  <link rel="stylesheet" href="assets/site.css">
-  <link rel="stylesheet" href="assets/admin.css">
-  <script src="assets/theme-init.js"></script>
+<meta charset="utf-8">
+<!-- GitHub Pages cannot send HTTP headers, so the security policy is set here. This page may load only its own files and talk only to api.github.com.
+     (frame-ancestors cannot be set from a meta tag; the page does not need it: it never changes anything without a click.) -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="theme-color" content="#080d14">
+<meta name="color-scheme" content="dark light">
+<title>Admin — The Product Field</title>
+<link rel="icon" href="assets/favicon.png" type="image/png"><link rel="preload" href="assets/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="assets/fonts/source-sans-3-latin.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="assets/fonts/plex-mono-400-latin.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="assets/fonts/plex-mono-500-latin.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="assets/site.css"><link rel="stylesheet" href="assets/admin.css">
+<script src="assets/theme-init.js"></script>
 </head>
-<body class="admin">
-  <a class="skip-link" href="#app">Skip to content</a>
-  <header class="admin-bar">
-    <span class="admin-title">THE PRODUCT FIELD <span class="admin-tag">ADMIN</span></span>
-    <span class="admin-bar-right" id="bar-right"></span>
-  </header>
-  <main id="app" tabindex="-1">
-    <noscript><p class="admin-box admin-box-bad">This page needs JavaScript.</p></noscript>
-  </main>
-  <div class="admin-live" id="live" role="status" aria-live="polite"></div>
-  <script src="assets/import-core.js"></script>
-  <script src="assets/admin.js"></script>
-</body>
-</html>
+<body class="admin"><a class="skip-link" href="#main">Skip to content</a>
+<header class="topbar" id="top"><a class="wordmark" href="index.html" aria-label="The Product Field home"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>THE PRODUCT FIELD</span></a><div class="nav-actions" id="nav-tools"><nav class="nav-links" aria-label="Primary"><a class="header-utility" href="admin.html" aria-current="page">Admin</a><a class="header-utility" href="search.html">Search</a><a class="header-utility" href="study.html">Study desk</a></nav><button class="theme-toggle" type="button" aria-label="Switch theme" title="Switch theme"><span class="toggle-glyph" aria-hidden="true">☼</span></button></div><button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-tools" aria-label="Show Admin, Search, Study desk and display options"><span aria-hidden="true">‹</span></button></header>
+<main id="main">
+<section class="page-hero study-hero a-hero"><div class="page-hero-inner"><a class="backlink" href="index.html" data-back aria-label="Back to the home page"><span aria-hidden="true">←</span> Back</a><p class="section-kicker" id="hero-kicker">PUBLISH · MANAGE</p><h1 id="hero-title">Admin<span class="period">.</span></h1><p class="book-subtitle" id="hero-sub">Add Markdown files to a topic and publish them.</p><div class="admin-session" id="session" hidden></div></div></section>
+<div id="app"><noscript><section class="study-section"><p class="admin-box admin-box-bad">This page needs JavaScript.</p></section></noscript></div>
+</main>
+<div class="admin-live" id="live" role="status" aria-live="polite"></div>
+<footer class="site-footer"><a class="wordmark" href="index.html"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>THE PRODUCT FIELD</span></a><span data-site-counts></span><a href="#top" class="back-top">BACK TO TOP <span aria-hidden="true">↑</span></a><nav class="footer-nav" aria-label="Footer"><a href="privacy.html">Privacy &amp; YouTube</a><a href="admin.html">Admin</a></nav></footer>
+<script src="assets/particles.js"></script><script src="assets/library-data.js"></script><script src="assets/app.js"></script><script src="assets/import-core.js"></script><script src="assets/preview.js"></script><script src="assets/admin.js"></script>
+</body></html>

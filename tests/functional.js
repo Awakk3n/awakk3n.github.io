@@ -17,7 +17,8 @@ async function stubYouTube(page, log) {
     check('home: no Google Fonts requests / fonts self-hosted', await page.evaluate(() => !document.querySelector('link[href*="fonts.googleapis"]') && [...document.styleSheets].some(s => s.href && s.href.includes('site.css'))));
     check('home: fonts actually loaded from this origin', await page.evaluate(async () => { await document.fonts.ready; return ['Archivo', 'Source Sans 3', 'IBM Plex Mono'].every(f => document.fonts.check('16px "' + f + '"')); }));
     const rows = await page.$$eval('.instrument-row', els => els.map(e => e.tagName + ':' + e.getAttribute('href')));
-    check('hero: volume rows are real links', rows.length === 3 && rows.every(r => r.startsWith('A:book.html?b=')), rows.join(' '));
+    const shown = await page.evaluate(() => window.FIELD_BOOKS.filter(b => b.chapters.some(c => c.kind !== 'full-book')).length);     // however many topics the library has
+    check('hero: one row per topic, and they are real links', rows.length === shown && shown >= 3 && rows.every(r => r.startsWith('A:book.html?b=')), rows.join(' '));
     await page.hover('.instrument-row[data-field-focus="1"]'); await page.waitForTimeout(500);
     const s1 = await page.evaluate(() => window.FieldParticles.stats());
     check('field: hovering Volume 2 row emphasises constellation 1', s1.hover === 1, 'hover=' + s1.hover);

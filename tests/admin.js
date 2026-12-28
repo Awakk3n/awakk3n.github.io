@@ -112,7 +112,7 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
     await card.getByRole('button', { name: /Merge 2 selected/ }).click();
     await page.locator('[data-upload="notes.md"] input[aria-label=\'Include "Delta"\']').uncheck();
     let st = await stats(page);
-    check(st.new === 2 && (await text(page, 'body')).includes('Left out of the site by your choice'), 'after rename + merge + leaving one out: 2 new sections, 1 left out');
+    check(st.new === 2 && (await text(page, 'body')).includes('Left out by your choice'), 'after rename + merge + leaving one out: 2 new sections, 1 left out');
     check(await page.locator('#publish').isDisabled(), 'Publish needs the "this is public" box');
     await page.check('#ok-public');
     check(await page.locator('#publish').isEnabled(), 'ticking the public box enables Publish');
@@ -139,7 +139,7 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
     await upload(page, 'notes.md', edited);
     check(await page.inputValue('#level-2') === '2' && /Same as last time/.test(await text(page, '[data-upload="notes.md"]')), 'the split level defaults to the one used last time (## here, not the new-file default)');
     const cardText = await text(page, '[data-upload="notes.md"]');
-    check(/Kept from last time/.test(cardText) && /stays "The first letter"/.test(cardText) && /Merged again/.test(cardText) && /"Delta" stays removed/.test(cardText), 'the preview says which renames, merges and removals were kept');
+    check(/Kept from last time/.test(cardText) && /stays "The first letter"/.test(cardText) && /Merged again/.test(cardText) && /"Delta" stays deleted/.test(cardText), 'the preview says which renames, merges and removals were kept');
     st = await stats(page);
     check(st.new === 0 && st.updated === 2 && st.removed === 0, 'the same ids are updated: 0 new, 2 updated, 0 removed');
     check(await page.locator('#removal-box').count() === 0, 'nothing is removed, so there is nothing to confirm');
@@ -237,7 +237,6 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
     const beforeIds = idsNow();
 
     /* ---- edit title, tagline and description ---- */
-    await page.click('#details-box summary');
     await page.fill('#td-title', 'A better title'); await page.fill('#td-tagline', 'A better tagline'); await page.fill('#td-desc', 'A better description'); await page.press('#td-desc', 'Tab');
     check(/Topic details/.test(await text(page, '#panel-publish')) && /A better tagline/.test(await text(page, '#panel-publish')), 'the preview lists the changed details');
     let c0 = Object.keys(gh.commits).length;
@@ -250,7 +249,6 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
     check((await page.locator('#topic option:checked').innerText()).startsWith('A better title'), 'the topic list shows the new title');
 
     /* ---- remove a YouTube link, keep the section ---- */
-    await page.click('#sections-box summary');
     check(await page.locator('input[aria-label="Delete the section Alpha"]').count() === 1, 'every section has a Delete box');
     await page.check('input[aria-label="Remove the link of Alpha"]');
     check(/audio link of "Alpha"/.test(await text(page, '#removal-list')), 'removing a link is listed in the box that needs a tick');
@@ -260,7 +258,6 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
     await page.click('#again'); await page.waitForSelector('#topic');
 
     /* ---- delete one section; it stays deleted on re-upload ---- */
-    await page.click('#sections-box summary');
     await page.check('input[aria-label="Delete the section Beta"]');
     check(/Beta/.test(await text(page, '#removal-list')) && await page.locator('#publish').isDisabled(), 'deleting a section lists it and needs the tick');
     const betaFile = bookOf().chapters.find(c => c.title === 'Beta').file;
@@ -269,7 +266,7 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
     check(bookOf().sources['notes.md'].excluded.includes('Beta'), 'it is remembered as left out');
     await page.click('#again'); await page.waitForSelector('#topic');
     await upload(page, 'notes.md', NOTES.replace('Alpha text.', 'Alpha text, edited.'));
-    check(/"Beta" stays removed/.test(await text(page, '[data-upload="notes.md"]')), 'uploading the file again says that Beta stays removed');
+    check(/"Beta" stays deleted/.test(await text(page, '[data-upload="notes.md"]')), 'uploading the file again says that Beta stays deleted');
     const st2 = await stats(page);
     check(st2.new === 0 && st2.removed === 0, 're-upload: nothing new, nothing removed, Beta does not come back');
     await publishNow(page); await waitBuild(page, /deployed/);
@@ -299,8 +296,68 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
     gh.pushOther(); await page.reload(); await page.fill('#repo', 'me/site'); await page.fill('#token', TOKEN); await page.click('button[type=submit]'); await page.waitForSelector('#topic');
     check(await page.locator('#undo-none').count() === 1 && /not a publish from this page/.test(await text(page, '#undo-none')), 'once anything else is committed, there is nothing to undo');
 
+    /* ---- rename and reorder published sections; both are kept when the file is uploaded again ---- */
+    check((await page.locator('#sections-box').isVisible()) && (await page.locator('#delete-topic').isVisible()) && (await page.locator('#details-box').isVisible()) && (await page.locator('#panel-undo').isVisible()), 'edit, delete, rename, reorder and undo are all on the page, not inside closed boxes');
+    const titlesNow = () => bookOf().chapters.filter(c => c.kind !== 'full-book').map(c => c.title).join('|');
+    const idsOnly = () => bookOf().chapters.filter(c => c.kind !== 'full-book').map(c => c.id).join();
+    const idsBefore = idsOnly().split(',').sort().join();
+    const startTitles = titlesNow();
+    await page.fill('input[aria-label="Title of the section Gamma"]', 'The third letter'); await page.press('input[aria-label="Title of the section Gamma"]', 'Tab');
+    await page.click('button[aria-label="Move Delta up"]');
+    check(/Renamed sections/.test(await text(page, '#panel-publish')) && /"Gamma" → "The third letter"/.test(await text(page, '#panel-publish')) && /New order/.test(await text(page, '#panel-publish')), 'the summary lists the rename and the new order');
+    check(await page.evaluate(() => document.activeElement && document.activeElement.getAttribute('aria-label')) === 'Move Delta up', 'focus stays on the button that was pressed');
+    c0 = Object.keys(gh.commits).length;
+    await publishNow(page); await waitBuild(page, /deployed/);
+    check(Object.keys(gh.commits).length === c0 + 1 && /renamed/.test(gh.commits[gh.head()].message) && /order of sections/.test(gh.commits[gh.head()].message), 'a rename and a move are one commit that says so');
+    const afterMove = titlesNow().split('|');
+    check(afterMove.indexOf('Delta') < afterMove.indexOf('The third letter') && afterMove.indexOf('The third letter') > -1 && !afterMove.includes('Gamma'), 'the new title and order are published (' + afterMove.join(', ') + ')');
+    check(idsOnly().split(',').sort().join() === idsBefore, 'every section keeps its permanent id');
+    const gammaFile = bookOf().chapters.find(c => c.title === 'The third letter').file;
+    check(/^# The third letter\n/.test(gh.headFiles()[gammaFile]) && /Gamma text\./.test(gh.headFiles()[gammaFile]), 'the section file has the new heading and the same text');
+    await page.click('#again'); await page.waitForSelector('#topic');
+    const orderAfter = titlesNow();
+    await upload(page, 'notes.md', NOTES);
+    const cardNow = await text(page, '[data-upload="notes.md"]');
+    check(/stays "The third letter"/.test(cardNow), 'uploading the file again says the new title is kept');
+    check(await page.locator('[id^="fileorder-"]').isVisible(), '"Use the file\'s order" is offered, because the file lists the sections differently');
+    await page.fill('#td-tagline', await page.inputValue('#td-tagline'));      // refresh the plan
+    const st3 = await stats(page);
+    check(st3.new === 0 && st3.removed === 0, 're-upload keeps everything: nothing new, nothing removed');
+    check(!(/New order/.test(await text(page, '#panel-publish'))), 'the site order is kept by default (no order change in the summary)');
+    await page.check('[id^="fileorder-"]');
+    check(/New order/.test(await text(page, '#panel-publish')), 'ticking "Use the file\'s order" changes the order in the summary');
+    await page.uncheck('[id^="fileorder-"]');
+    await page.locator('[data-upload="notes.md"] >> text=Remove this upload').click();
+
+    /* ---- preview of a published section, labelled approximate ---- */
+    await page.click('button[aria-label="Preview Alpha"]'); await page.waitForSelector('#preview[open]');
+    const pv = await page.evaluate(() => ({ label: document.querySelector('#preview-label').textContent, title: document.querySelector('#preview-title').textContent, body: document.querySelector('#preview-body').textContent,
+      live: document.querySelectorAll('#preview [href], #preview [src], #preview img, #preview script, #preview iframe').length, prose: document.querySelector('#preview-body').classList.contains('prose'), modal: document.querySelector('#preview').matches(':modal') }));
+    check(/APPROXIMATE/.test(pv.label) && pv.title === 'Alpha' && /Alpha text/.test(pv.body) && pv.prose && pv.modal, 'the preview opens in the reading style and is labelled approximate');
+    check(pv.live === 0, 'nothing in the preview can link out or load');
+    await page.keyboard.press('Escape'); await page.waitForSelector('#preview', { state: 'detached' });
+    check(true, 'Escape closes the preview');
+
+    /* ---- the last section of a file is deleted, then the file is uploaded again: it stays deleted, and can be brought back ---- */
+    const lastId = bookOf().chapters.find(c => c.title === 'Fresh').id;
+    await page.check('input[aria-label="Delete the section Fresh"]'); await page.check('#ok-remove');
+    await publishNow(page); await waitBuild(page, /deployed/);
+    check(!bookOf().chapters.some(c => c.title === 'Fresh') && bookOf().sources['fresh.md'].excluded.length === 1, 'the only section of fresh.md is deleted, and the file remembers it');
+    await page.click('#again'); await page.waitForSelector('#topic');
+    check(/fresh\.md[\s\S]*0 \(1 deleted\)/.test(await text(page, '#panel-topic')), 'the file is still listed, marked with its deleted section');
+    await upload(page, 'fresh.md', '# Fresh\n\nFresh text.\n');
+    check(/"Fresh" stays deleted/.test(await text(page, '[data-upload="fresh.md"]')) && /LEFT OUT/.test(await text(page, '[data-upload="fresh.md"]')), 'uploading fresh.md again does NOT bring Fresh back');
+    const st4 = await stats(page);
+    check(st4.new === 0, 'nothing new in the summary');
+    await page.check('input[aria-label="Include \\"Fresh\\""]');
+    check((await stats(page)).new === 1, 'ticking Include brings it back');
+    await publishNow(page); await waitBuild(page, /deployed/);
+    const back = bookOf().chapters.find(c => c.title === 'Fresh');
+    check(!!back && back.id !== lastId, 'it comes back as a new section with a new number (' + lastId + ' then ' + (back && back.id) + ')');
+    await page.click('#again'); await page.waitForSelector('#topic');
+
     /* ---- delete a whole topic ---- */
-    await page.click('#details-box summary'); await page.click('#delete-topic'); await page.waitForSelector('#delete-panel');
+    await page.click('#delete-topic'); await page.waitForSelector('#delete-panel');
     check(/Alpha/.test(await text(page, '#delete-list')) && /files in the repository/.test(await text(page, '#delete-list')) && /never used again/.test(await text(page, '#delete-panel')), 'the delete panel lists what goes and says the number is retired');
     check(await page.locator('#delete-confirm').isDisabled(), 'the Delete button starts disabled');
     await page.check('#ok-delete'); await page.fill('#delete-title', 'wrong title');
