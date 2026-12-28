@@ -251,11 +251,68 @@
     return first;
   }
 
+  /* ---- Topic look: three accent colours and three glow positions, reused in turn by topic id ---- */
+  var ACCENTS = ['mint', 'blue', 'amber'];
+  function slotOf(book) {                                   // 0..2: which accent / particle hub this topic uses
+    var n = Math.floor(Number(book && book.id)) || 1;
+    return ((n - 1) % ACCENTS.length + ACCENTS.length) % ACCENTS.length;
+  }
+  function accentOf(book) {
+    return book && ACCENTS.indexOf(book.accent) >= 0 ? book.accent : ACCENTS[slotOf(book)];
+  }
+
+  /* ---- Counts: every number on the site is derived from books.json, never typed ---- */
+  var ONES = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen',
+    'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+  var TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+  function numberWord(n) {                                  // 0–99 in words; larger numbers stay digits
+    n = Math.floor(Number(n));
+    if (!(n >= 0 && n < 100)) return String(n);
+    if (n < 20) return ONES[n];
+    return TENS[Math.floor(n / 10)] + (n % 10 ? '-' + ONES[n % 10] : '');
+  }
+  function capital(text) { return text.charAt(0).toUpperCase() + text.slice(1); }
+  function regularChapters(book) {
+    return (book.chapters || []).filter(function (chapter) { return chapter.kind !== 'full-book'; });
+  }
+  function shownBooks(books) {                              // a topic with no sections yet is not shown anywhere
+    return books.filter(function (book) { return regularChapters(book).length > 0; });
+  }
+  function libraryStats(books) {
+    var shown = shownBooks(books);
+    return {
+      books: shown.length,
+      chapters: shown.reduce(function (sum, book) { return sum + regularChapters(book).length; }, 0)
+    };
+  }
+  function plural(count, word) { return count + ' ' + word + (count === 1 ? '' : 's'); }
+  function footerCounts(stats) {                            // "Three books · 85 chapters"
+    return capital(numberWord(stats.books)) + (stats.books === 1 ? ' book' : ' books') + ' · ' + plural(stats.chapters, 'chapter');
+  }
+  function fillSiteCounts() {                               // every page's footer has <span data-site-counts>
+    var targets = $$('[data-site-counts]');
+    if (!targets.length) return;
+    window.FieldSite.loadBooks().then(function (books) {
+      var text = footerCounts(libraryStats(books));
+      targets.forEach(function (node) { node.textContent = text; });
+    }).catch(function () { /* the footer simply stays empty */ });
+  }
+
   /* ---- Library data ---- */
   window.FieldSite = {
     $: $,
     $$: $$,
     esc: esc,
+    ACCENTS: ACCENTS,
+    slotOf: slotOf,
+    accentOf: accentOf,
+    numberWord: numberWord,
+    capital: capital,
+    regularChapters: regularChapters,
+    shownBooks: shownBooks,
+    libraryStats: libraryStats,
+    footerCounts: footerCounts,
+    plural: plural,
     debounce: debounce,
     tokenize: tokenize,
     prefersReducedMotion: prefersReducedMotion,
@@ -306,6 +363,7 @@
       } catch (error) { return ''; }
     }
   };
+  fillSiteCounts();
 })();
 
 /* Back-to-top: the #top anchor sits on the sticky header on most pages, and a sticky element is already "in view", so the

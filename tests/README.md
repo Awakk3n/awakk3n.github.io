@@ -9,6 +9,7 @@ npm run test:functional    # field, audio (YouTube stubbed), reader, search, tex
 npm run test:behaviour     # header menu, Back button, chapter ids + migration, new-tab links, chapter start, reference-page notes, chapter actions
 npm run test:narrow        # 8 widths × both themes × 10 pages, header collapsed and expanded: no overflow, panel fits the screen
 npm run test:links         # no browser: every internal link, chapter id, glossary anchor and catalogue entry resolves
+npm run test:home          # home page top panel and every computed count: the real topics, plus 4 and 5 topics injected in the browser only
 npm run test:responsive    # 11 pages × 8 widths × light+dark: overflow, clipping, tiny targets, tiny text, <h1> count
 npm run test:a11y          # axe-core, WCAG 2.2 AA + best practices
 npm run test:audio-size    # YouTube player must be ≥ 200×200 and unobscured at 8 widths

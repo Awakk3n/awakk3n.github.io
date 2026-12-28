@@ -4,16 +4,32 @@ const fs = require('fs'), path = require('path'), root = path.resolve(__dirname,
 const read = f => fs.readFileSync(path.join(root, f), 'utf8');
 const books = JSON.parse(read('books.json')); const problems = []; let checked = 0;
 const ids = new Set(), bookIds = new Set(books.map(b => String(b.id))); const resourceIds = new Set();
-// 1. the catalogue itself: one id pattern for every book, files that exist, urls that match
+// 1. the catalogue itself: one id pattern for every book, files that exist, urls that match.
+//    Each book has one "complete book" entry (kind "full-book"): id book-N-full-book, file bN-00-complete-book.md, content split into parts.
+const referenced = new Set();
 books.forEach(b => b.chapters.forEach(c => {
   ids.add(c.id); checked++;
-  if (!new RegExp('^book-' + b.id + '-ch-\\d{2}$').test(c.id)) problems.push('id does not follow book-N-ch-NN: ' + c.id);
+  const full = c.kind === 'full-book';
+  if (full) {
+    if (c.id !== 'book-' + b.id + '-full-book') problems.push('complete-book id should be book-' + b.id + '-full-book: ' + c.id);
+    if (path.basename(c.file) !== 'b' + b.id + '-00-complete-book.md') problems.push('complete-book file should be b' + b.id + '-00-complete-book.md: ' + c.file);
+    const parts = c.contentParts || [];
+    if (!parts.length || parts[0] !== c.contentFile) problems.push('complete book ' + c.id + ': contentParts must start with its contentFile');
+    parts.forEach(part => { referenced.add(part); if (!fs.existsSync(path.join(root, part))) problems.push('missing complete-book part: ' + part); });
+  } else {
+    if (!new RegExp('^book-' + b.id + '-ch-\\d{2}$').test(c.id)) problems.push('id does not follow book-N-ch-NN: ' + c.id);
+    const num = c.id.replace(/^book-\d+-ch-/, ''), fileNum = path.basename(c.file).split('-')[1];
+    if (num !== fileNum) problems.push('file number differs from id: ' + c.file + ' vs ' + c.id);
+  }
   if (c.readUrl !== 'read.html?chapter=' + c.id) problems.push('readUrl mismatch: ' + c.id + ' → ' + c.readUrl);
+  const content = c.file.replace(/\.md$/, '.content.js');
+  referenced.add(c.file); referenced.add(content);
   if (!fs.existsSync(path.join(root, c.file))) problems.push('missing source file: ' + c.file);
-  if (!fs.existsSync(path.join(root, c.file.replace(/\.md$/, '.content.js')))) problems.push('missing generated content: ' + c.file.replace(/\.md$/, '.content.js'));
-  const num = c.id.replace(/^book-\d+-ch-/, ''), fileNum = path.basename(c.file).split('-')[1];
-  if (num !== fileNum) problems.push('file number differs from id: ' + c.file + ' vs ' + c.id);
+  if (!fs.existsSync(path.join(root, content))) problems.push('missing generated content: ' + content);
 }));
+// files in chapters/ that no book refers to are reported (they do not break the site, so this is a warning, not a failure)
+const orphans = fs.readdirSync(path.join(root, 'chapters')).filter(f => !referenced.has('chapters/' + f));
+if (orphans.length) console.warn('warning: ' + orphans.length + ' file(s) in chapters/ are not used by any book:', orphans.slice(0, 5).join(', ') + (orphans.length > 5 ? ', …' : ''));
 (read('assets/resource-data.js').match(/"id":\s*"([a-z-]+)"/g) || []).forEach(m => resourceIds.add(m.replace(/.*"([a-z-]+)"$/, '$1')));
 // 2. every link in pages, scripts and generated content
 const sources = [...fs.readdirSync(root).filter(f => f.endsWith('.html')), ...fs.readdirSync(path.join(root, 'assets')).filter(f => f.endsWith('.js')).map(f => 'assets/' + f), ...fs.readdirSync(path.join(root, 'chapters')).filter(f => f.endsWith('.content.js')).map(f => 'chapters/' + f)];

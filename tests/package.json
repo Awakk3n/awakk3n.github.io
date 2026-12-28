@@ -12,7 +12,8 @@
     "lighthouse": "node lighthouse.mjs http://localhost:8080 run index.html",
     "test:behaviour": "node behaviour.js http://localhost:8802",
     "test:narrow": "node narrow.js http://localhost:8802",
-    "test:links": "node check-links.js"
+    "test:links": "node check-links.js",
+    "test:home": "node home-panel.js http://localhost:8080"
   },
   "devDependencies": {
     "axe-core": "^4.10.0",

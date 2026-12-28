@@ -10,6 +10,8 @@
   var DEFAULT_PREVIEW = 4;          // chapters shown per volume when not searching
   var MATCH_PREVIEW = 5;            // chapters shown per volume while searching
   var INTERNAL_URL = /^(read|book|resource)\.html(\?|$)/;   // bookmarks may only point inside the site
+  var PANEL_ROWS = 3;               // rows of the top-right panel shown in full; the next one peeks, the rest scroll
+  var PANEL_PEEK = 0.5;             // how much of the row after those is visible
 
   var searchInput = F.$('#chapter-search');
   var list = F.$('#book-list');
@@ -26,11 +28,14 @@
 
   /* ---- Header counters ---- */
   function syncCounts() {
-    var total = books.reduce(function (sum, book) { return sum + book.chapters.filter(function (chapter) { return chapter.kind !== 'full-book'; }).length; }, 0);
+    var stats = F.libraryStats(books), total = stats.chapters;
     var all = F.$('#all-chapter-count');
     if (all) all.textContent = total;
     var rail = F.$('#archive-total');
     if (rail) rail.textContent = 'PM / 001—' + String(total).padStart(3, '0');
+    var deck = F.$('#hero-counts');
+    if (deck) deck.textContent = F.capital(F.numberWord(stats.books)) + (stats.books === 1 ? ' handbook. ' : ' handbooks. ') +
+      F.capital(F.numberWord(total)) + (total === 1 ? ' chapter.' : ' chapters.');
     F.$$('[data-book-count]').forEach(function (node) {
       var book = books.filter(function (b) { return String(b.id) === node.getAttribute('data-book-count'); })[0];
       if (!book) return;
@@ -38,7 +43,54 @@
       var read = regularChapters.filter(function (c) { return F.isRead(c.id); }).length;
       node.textContent = pad2(regularChapters.length) + ' CH' + (read ? ' · ' + read + ' READ' : '');
     });
+    sizePanel();                                            // the counts can change how a row wraps
   }
+
+  /* ---- Top panel: one row per topic, built from books.json ---- */
+  function panelRow(book) {
+    var title = book.panelTitle || book.title, tagline = book.panelTagline || book.tagline || book.subtitle || '';
+    return '<a class="instrument-row" href="book.html?b=' + encodeURIComponent(book.id) + '" data-field-focus="' + F.slotOf(book) + '">' +
+      '<span class="instrument-num">' + pad2(book.id) + '</span>' +
+      '<span class="instrument-text"><strong>' + F.esc(title) + '</strong><small>' + F.esc(tagline) + '</small></span>' +
+      '<span class="instrument-count" data-book-count="' + F.esc(book.id) + '"></span></a>';
+  }
+
+  // Three rows in full and half of the fourth, so it is plain that the list scrolls. Measured, because rows wrap differently at each width.
+  function sizePanel() {
+    var box = F.$('#instrument-rows');
+    if (!box) return;
+    var rows = box.children;
+    box.style.maxHeight = '';
+    if (rows.length <= PANEL_ROWS || !rows[0].offsetHeight) {          // nothing to scroll, or the panel is hidden at this width
+      box.removeAttribute('tabindex'); box.removeAttribute('role'); box.removeAttribute('aria-label');
+      return;
+    }
+    var height = 0, i;
+    for (i = 0; i < PANEL_ROWS; i++) height += rows[i].offsetHeight;
+    box.style.maxHeight = Math.round(height + rows[PANEL_ROWS].offsetHeight * PANEL_PEEK) + 'px';
+    box.setAttribute('tabindex', '0');                                  // a scrolling area must be reachable and scrollable from the keyboard
+    box.setAttribute('role', 'region');
+    box.setAttribute('aria-label', 'All volumes, scrollable list');
+  }
+
+  function renderPanel() {
+    var box = F.$('#instrument-rows');
+    if (!box) return;
+    box.innerHTML = books.map(panelRow).join('');
+    sizePanel();
+  }
+
+  function renderFilters() {
+    var row = F.$('#filter-row');
+    if (!row) return;
+    row.innerHTML = '<button class="filter-button selected" data-filter="all" type="button">All volumes <span id="all-chapter-count"></span></button>' +
+      books.map(function (book) {
+        return '<button class="filter-button" data-filter="' + F.esc(book.id) + '" type="button">Volume ' + pad2(book.id) + '</button>';
+      }).join('');
+  }
+
+  window.addEventListener('resize', F.debounce(sizePanel, 150));
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(sizePanel);
 
   /* ---- Volume list ---- */
   function chapterPeek(chapter) {
@@ -56,7 +108,7 @@
       ? '<div class="book-side-label book-side-more">+' + (matches.length - MATCH_PREVIEW) + ' MORE MATCHES</div>' : '';
     var href = 'book.html?b=' + book.id;
 
-    return '<article class="book-block" data-accent="' + F.esc(book.accent) + '">' +
+    return '<article class="book-block" data-accent="' + F.esc(F.accentOf(book)) + '">' +
       '<div class="book-index">' + pad2(book.id) + '</div>' +
       '<div class="book-main">' +
         '<div class="book-overline"><span class="book-marker"></span> VOLUME ' + pad2(book.id) + ' <span>·</span> PRODUCT MANAGEMENT</div>' +
@@ -114,16 +166,21 @@
   }
 
   F.loadBooks()
-    .then(function (loaded) { books = loaded; syncCounts(); return F.loadAudio(); })
-    .then(function (mapping) { audio = mapping || {}; paint(); })
+    .then(function (loaded) {
+      books = F.shownBooks(loaded);            // a topic with no sections yet is not shown
+      renderPanel(); renderFilters(); syncCounts();
+      return F.loadAudio();
+    })
+    .then(function (mapping) { audio = mapping || {}; setFilter(activeFilter); })
     .catch(function () {
       list.innerHTML = '<div class="empty-results">The library index could not be loaded. Make sure <code>books.json</code> sits next to <code>index.html</code>.</div>';
     });
 
   if (searchInput) searchInput.addEventListener('input', paint);
-  F.$$('.filter-button').forEach(function (button) {
-    button.setAttribute('aria-pressed', button.classList.contains('selected') ? 'true' : 'false');
-    button.addEventListener('click', function () { setFilter(button.getAttribute('data-filter')); });
+  var filterRow = F.$('#filter-row');
+  if (filterRow) filterRow.addEventListener('click', function (event) {
+    var button = event.target.closest && event.target.closest('.filter-button');
+    if (button) setFilter(button.getAttribute('data-filter'));
   });
 
   /* ---- Saved chapters ---- */
