@@ -1070,5 +1070,50 @@
         "contentFile": "chapters/b3-37-the-12-month-plan-readiness-checklist-and-your-first-90-days.content.js"
       }
     ]
+  },
+  {
+    "id": 4,
+    "slug": "book-4",
+    "title": "Google APM Prep",
+    "subtitle": "",
+    "description": "",
+    "tagline": "",
+    "accent": "mint",
+    "managed": true,
+    "nextSection": 2,
+    "sources": {
+      "Product Design 80 Solved Examples – Product Design 80 Examples (rebuilt Dec 28).md": {
+        "level": 0,
+        "excluded": []
+      }
+    },
+    "chapters": [
+      {
+        "id": "book-4-full-book",
+        "num": 0,
+        "label": "BOOK",
+        "title": "Complete Book — Google APM Prep",
+        "file": "chapters/b4-00-complete-book.md",
+        "words": 106179,
+        "readUrl": "read.html?chapter=book-4-full-book",
+        "kind": "full-book",
+        "contentFile": "chapters/b4-00-complete-book.content.js"
+      },
+      {
+        "id": "book-4-ch-01",
+        "num": 1,
+        "label": "01",
+        "title": "Product Design: 80 Solved Examples",
+        "file": "chapters/b4-01-product-design-80-solved-examples.md",
+        "words": 106179,
+        "readUrl": "read.html?chapter=book-4-ch-01",
+        "contentFile": "chapters/b4-01-product-design-80-solved-examples.content.js",
+        "sourceFile": "Product Design 80 Solved Examples – Product Design 80 Examples (rebuilt Dec 28).md",
+        "sourceHeadings": [
+          "(whole file)"
+        ],
+        "titleEdited": true
+      }
+    ]
   }
 ]
