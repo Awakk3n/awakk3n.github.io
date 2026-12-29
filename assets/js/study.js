@@ -130,12 +130,17 @@
     showTimer();
   }
 
+  /* Analytics: which questions get timed, and which attempts get saved with what score. */
+  var timedId = '';
+  function trackPractice(name, extra) { F.track(name, Object.assign({ question_id: selected.id, question_type: selected.type, difficulty: selected.difficulty }, extra)); }
+
   newButton.addEventListener('click', newQuestion);
   startButton.addEventListener('click', function () {
     if (!selected) return;
     if (running) { stopTimer(); return; }
     if (remaining <= 0) remaining = durationSeconds();
     running = true;
+    if (timedId !== selected.id) { timedId = selected.id; trackPractice('practice_start'); }     // not again on Resume
     endsAt = Date.now() + remaining * 1000;
     startButton.textContent = 'Pause timer';
     showTimer();
@@ -161,6 +166,7 @@
     log.attempts.unshift({ id: selected.id, prompt: selected.prompt, score: score, difficulty: selected.difficulty, type: selected.type, date: new Date().toISOString(), secondsRemaining: remaining });
     log.attempts = log.attempts.slice(0, MAX_ATTEMPTS);
     saveStatus.textContent = F.writeJSON(PRACTICE_LOG_KEY, log) ? 'Attempt saved on this device.' : 'Browser storage is unavailable; export may not be possible.';
+    trackPractice('practice_complete', { score: score });
   });
 
   $('#export-study-data').addEventListener('click', function () {

@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-29 — Analytics events
+- Google Analytics now records finishing, saving and sharing a chapter, audio, timed practice and searches. The privacy page says so.
+
 ## 2026-12-29 — Search Console
 - The home page carries Google's site-verification tag.
 - The deploy now writes `sitemap.xml`, and `robots.txt` points to it, so search engines can find every chapter.

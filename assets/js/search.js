@@ -112,9 +112,11 @@
     '</article>';
   }
 
+  var found = 0;                        // results of the latest search
   function search() {
     var query = input.value.trim(), words = F.tokenize(query);
     clear.disabled = !query;
+    found = 0;
 
     if (!docs || !postings) {
       status.textContent = 'Search index could not load. Refresh the page and try again.';
@@ -139,6 +141,7 @@
     });
     matches.sort(function (a, b) { return b.score - a.score || a.item.title.localeCompare(b.item.title); });
     matches = collapseCopies(matches);
+    found = matches.length;
 
     status.textContent = matches.length.toLocaleString() + ' result' + (matches.length === 1 ? '' : 's') +
       (matches.length > MAX_RESULTS ? ' · showing the first ' + MAX_RESULTS : '');
@@ -146,6 +149,21 @@
       ? matches.slice(0, MAX_RESULTS).map(function (m) { return resultHtml(m.item, words, query, m.also); }).join('')
       : '<p class="search-hint">No matches. Try fewer words or choose “Everything”.</p>';
   }
+
+  /* Analytics: what was typed, once it has settled (the results themselves follow every keystroke). Anything with an "@" is left
+     out, so an email address is never sent. A result count of 0 shows what readers look for and the library lacks. */
+  var REPORT_DELAY_MS = 1500, reportTimer = 0, reported = '';
+  function report() {
+    window.clearTimeout(reportTimer);
+    var term = input.value.trim().toLowerCase().slice(0, 100);
+    if (term === reported || term.indexOf('@') >= 0 || !F.tokenize(term).length) return;
+    reported = term;
+    F.track('search', { search_term: term, result_count: found });
+  }
+  input.addEventListener('input', function () { window.clearTimeout(reportTimer); reportTimer = window.setTimeout(report, REPORT_DELAY_MS); });
+  // leaving before the pause ran out: by opening a result, or any other way
+  results.addEventListener('click', function (event) { if (reportTimer && event.target.closest('a')) report(); });
+  window.addEventListener('pagehide', function () { if (reportTimer) report(); });
 
   input.addEventListener('input', F.debounce(search, TYPING_DELAY_MS));
   kind.addEventListener('change', search);

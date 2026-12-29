@@ -361,7 +361,11 @@
   }
 
   /* ---- Library data ---- */
+  /* A Google Analytics event. It does nothing unless analytics.js has loaded Analytics (the live site, and not opted out). */
+  function track(name, params) { if (window.gtag) window.gtag('event', name, params || {}); }
+
   window.FieldSite = {
+    track: track,
     $: $,
     $$: $$,
     esc: esc,
