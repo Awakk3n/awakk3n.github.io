@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-29 — Read depth
+- Google Analytics now records when a visit gets 25%, 50% and 75% of the way down a chapter. The privacy page already covers how far you scroll.
+
 ## 2026-12-29 — Analytics events
 - Google Analytics now records finishing, saving and sharing a chapter, audio, timed practice and searches. The privacy page says so.
 

@@ -21,6 +21,7 @@
   var chapter;
   var book;
   function trackChapter(name, extra) { F.track(name, Object.assign({ chapter_id: chapter.id, book: book.title }, extra)); }   // Analytics
+  var DEPTH_MARKS = [25, 50, 75], depthSent = 0;       // Analytics: how far down the chapter this visit got, to show where readers stop
   var audio = {};
   var content = F.$('#chapter-content');
   var outline = F.$('#chapter-outline');
@@ -42,6 +43,7 @@
     if (!chapter || fullBookLoading) return;
     var scrollable = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
     var current = Math.min(1, Math.max(0, window.scrollY / scrollable));
+    while (depthSent < DEPTH_MARKS.length && current * 100 >= DEPTH_MARKS[depthSent]) trackChapter('read_progress', { percent_scrolled: DEPTH_MARKS[depthSent++] });   // GA4 has a built-in field for percent_scrolled
     var saved = F.rememberProgress(chapter.id, null);
     if (current - saved >= PROGRESS_WRITE_STEP) F.rememberProgress(chapter.id, current);
     if (saved < F.READ_THRESHOLD && F.isRead(chapter.id)) trackChapter('chapter_complete', { method: 'scroll' });

@@ -33,6 +33,7 @@ Own events are sent with `FieldSite.track(name, params)`, which does nothing whe
 
 | Event | When | Parameters |
 |---|---|---|
+| `read_progress` | a visit first scrolls 25%, 50% and 75% down a chapter | `chapter_id`, `book`, `percent_scrolled` |
 | `chapter_complete` | a chapter becomes read | `chapter_id`, `book`, `method` (`scroll` or `button`) |
 | `chapter_save` | Save is switched on | `chapter_id`, `book` |
 | `share` | the link is shared or copied | `chapter_id`, `book`, `method` (`share_sheet` or `copy_link`) |
