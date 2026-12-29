@@ -130,7 +130,7 @@ details.admin-details > summary { cursor: pointer; font: 500 var(--fs-sm) var(--
 .admin input[type=checkbox]:disabled { opacity: .4; cursor: not-allowed; }
 
 /* cards side by side line up (same height), and a card's title line has room under its rule */
-.admin .practice-layout { align-items: stretch; }
+.admin .practice-layout { align-items: start; }
 .admin .practice-layout > .practice-config, .admin .practice-layout > .practice-card { align-content: start; }
 .admin .practice-card-top { margin-bottom: var(--s4); }
 .admin-table input[type=text], .admin-table input[type=url] { text-overflow: ellipsis; }
@@ -163,3 +163,7 @@ body.has-backdrop { overflow: hidden; }
 /* opened as a layer over another page: until sign-in only the pop-up and its dimming are drawn */
 html.admin-veil, html.admin-veil body { background: transparent; }
 .admin-veil body::before, .admin-veil .topbar, .admin-veil .skip-link, .admin-veil .a-hero, .admin-veil .site-footer, .admin-veil .field-canvas, .admin-veil .field-lights { display: none; }
+
+/* in the layer the page behind is already dimmed, so the pop-up adds nothing on top */
+.admin-veil .admin-dialog::backdrop { background: transparent; }
+.admin-dialog { overscroll-behavior: contain; }

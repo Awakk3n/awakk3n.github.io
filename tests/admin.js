@@ -101,7 +101,10 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
     const click = () => page.evaluate(() => document.querySelector('.footer-nav a[href="admin.html"]').click());
     const layer = page.frameLocator('.admin-overlay'), gone = async () => { await page.waitForSelector('.admin-overlay', { state: 'detached' }); return page.evaluate(() => window.__same === 1 && window.scrollY === 600); };
     await click(); await layer.locator('#signin[open]').waitFor(); await page.waitForSelector('.admin-overlay.is-ready');
-    check(await page.evaluate(() => window.__same === 1 && window.scrollY === 600) && /study\.html$/.test(page.url()), 'the pop-up opens over the page without reloading or scrolling it');
+    check(await page.evaluate(() => window.__same === 1 && window.scrollY === 600) && /admin\.html$/.test(page.url()), 'the pop-up opens over the page without reloading or scrolling it, and the address says admin.html');
+    check(await page.evaluate(() => getComputedStyle(document.documentElement).overflowY !== 'hidden'), 'the page behind keeps its scrollbar (nothing shifts sideways)');
+    await page.mouse.move(50, 50); await page.mouse.wheel(0, 500); await page.waitForTimeout(200);
+    check(await page.evaluate(() => window.scrollY === 600), 'and does not scroll under the pop-up');
     check(await page.evaluate(() => document.querySelector('.admin-overlay').contentDocument.activeElement.id) === 'repo', 'the cursor is in the first box');
     await page.keyboard.press('Escape'); check(await gone(), 'Esc closes it and the page is as it was');
     await click(); await layer.locator('#signin-close').click(); check(await gone(), 'the close button does too');
@@ -111,9 +114,9 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
     page.once('dialog', d => d.dismiss()); await page.goBack(); await page.waitForTimeout(300);
     check(await page.locator('.admin-overlay').count() === 1, 'with unpublished files, Back asks first and Cancel keeps Admin open');
     page.once('dialog', d => d.accept()); await page.goBack(); check(await gone(), 'accepting closes it');
-    await page.evaluate(() => { window.YT = {}; }); await click(); await page.waitForURL(/admin\.html#from=study\.html&y=600$/);
+    await page.evaluate(() => { window.YT = {}; }); await click(); await page.waitForURL(/admin\.html$/);
     await page.waitForSelector('#signin[open]');
-    check(await page.locator('#backdrop').count() === 1, 'with YouTube\'s script on the page, Admin loads as its own page (the earlier page shown behind)');
+    check(await page.getAttribute('#backdrop', 'src') === 'study.html', 'with YouTube\'s script on the page, Admin loads as its own page (the earlier page shown behind)');
   }
 
   /* ============ sign-in, token handling, and what the page may talk to ============ */
@@ -456,7 +459,7 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
     const foot = page.locator('.site-footer .footer-nav a', { hasText: 'Admin' });
     check(await foot.count() === 1 && await foot.getAttribute('href') === 'admin.html', 'the footer has a small Admin link');
     await foot.click(); await page.frameLocator('.admin-overlay').locator('#repo').waitFor();
-    check(/index\.html/.test(page.url()), 'the footer link opens Admin over the home page, without leaving it');
+    check(/admin\.html$/.test(page.url()) && await page.locator('.admin-overlay').count() === 1, 'the footer link opens Admin over the home page, without leaving it');
     await s.ctx.close();
   }
 
