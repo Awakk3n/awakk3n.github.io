@@ -10,9 +10,10 @@ const fails = []; let passed = 0;
 const check = (ok, msg) => { console.log((ok ? 'PASS ' : 'FAIL ') + msg); if (ok) passed++; else fails.push(msg); };
 
 const PROPS = ['fontFamily', 'fontSize', 'fontWeight', 'letterSpacing', 'lineHeight', 'color', 'backgroundColor', 'borderTopColor', 'borderBottomColor', 'borderTopWidth', 'borderBottomWidth', 'borderRadius', 'textTransform'];
-const PARTS = [   // [name, selector on the Study desk page, selector on the Admin page if it differs]. The Admin page has its own small top area, headings and plain forms (no hero, no cards), so only the shared parts are compared.
+const PARTS = [   // [name, selector on the Study desk page, selector on the Admin page if it differs]. The Admin page is built from the same hero, section headings and cards.
   ['header bar', '.topbar'], ['logo', '.topbar .wordmark'], ['menu link', '.nav-links .header-utility'], ['theme switch', '.theme-toggle'], ['menu arrow', '.nav-toggle'],
-  ['Back link', '.backlink'], ['dropdown', '.practice-config select', '.admin-field select'],
+  ['Back link', '.backlink'], ['dropdown', '.practice-config select'],
+  ['hero', '.study-hero'], ['hero title', '.study-hero h1'], ['hero label', '.study-hero .section-kicker'], ['section label', '.study-section-heading .section-kicker'], ['section heading', '.study-section-heading h2'], ['card', '.practice-config'], ['large card', '.practice-card'],
   ['bright button', '.button-bright'], ['small button', '.reader-tool'],
   ['footer', '.site-footer'], ['footer logo', '.site-footer .wordmark'], ['footer link', '.footer-nav a'], ['footer counts', '.site-footer [data-site-counts]'], ['footer Back to top', '.footer-nav a.back-top']
 ];
@@ -93,7 +94,7 @@ async function snapshot(page, which) {
   await page.goto(base + '/admin.html', { waitUntil: 'load' }); await page.waitForTimeout(800);
   const csp = await page.evaluate(() => document.querySelector('meta[http-equiv="Content-Security-Policy"]').content);
   check(hosts.size === 1, 'the admin page requests files only from its own site (' + [...hosts].join(', ') + ')');
-  check(csp === "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com; base-uri 'none'; form-action 'none'", 'the security policy is exactly the strict one (nothing loosened to make the site\'s scripts fit)');
+  check(csp === "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com; frame-src 'self'; base-uri 'none'; form-action 'none'", 'the security policy is exactly the strict one (nothing loosened to make the site\'s scripts fit)');
   await browser.close();
   console.log('\n' + passed + ' passed, ' + fails.length + ' failed' + (fails.length ? ': ' + fails.join('; ') : ''));
   process.exit(fails.length ? 1 : 0);

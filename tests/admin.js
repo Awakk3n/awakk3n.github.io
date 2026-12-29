@@ -34,7 +34,7 @@ async function newSession(browser, ghOptions) {
     await route.fulfill({ status: r.status, headers: Object.assign({}, r.headers, cors), body: r.body });
   });
   const page = await ctx.newPage(); session.page = page;
-  page.on('request', r => session.requests.push({ url: r.url(), auth: r.headers().authorization || '' }));
+  page.on('request', r => { let framed = false; try { framed = r.frame() !== page.mainFrame(); } catch (e) { /* no frame */ } session.requests.push({ url: r.url(), auth: r.headers().authorization || '', framed }); });   // framed: asked for by the background page behind the sign-in pop-up
   page.on('pageerror', e => session.errors.push(String(e.message)));
   // the deliberate probes of the security policy, and the 401/422/409/403 answers the tests provoke on purpose, are expected
   page.on('console', m => { if (m.type() === 'error' && !/example\.com|Executing inline script|status of (401|403|409|422)/.test(m.text())) session.errors.push(m.text()); });
@@ -60,7 +60,7 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
 (async () => {
   const browser = await launch();
 
-  /* ============ the sign-in pop-up, the small top area, the footer, and links while signed in ============ */
+  /* ============ the sign-in pop-up, the page hero, the footer, and links while signed in ============ */
   {
     for (const how of ['the ✕ button', 'the Esc key']) {
       const t = await newSession(browser);
@@ -73,19 +73,18 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
     await signIn(s);
     check(await page.locator('#signin').count() === 0 && await page.locator('#signin-form').count() === 0, 'the pop-up closes after sign-in');
     await page.click('#logout'); await page.waitForSelector('#signin[open]'); await page.click('#practice'); await page.waitForSelector('#delete-topic');      // practice mode has a topic with sections
-    const top = await page.evaluate(() => { const w = document.querySelector('.a-wrap').getBoundingClientRect(), t = document.querySelector('.a-top'); return { back: !!t.querySelector('#back-link'), h1: t.querySelector('h1').textContent, info: document.querySelector('#session-info').textContent, out: !!t.querySelector('#logout'), width: Math.round(w.width), left: Math.round(w.left), vw: innerWidth, height: Math.round(t.getBoundingClientRect().height), hero: document.querySelectorAll('.page-hero, .section-kicker, .practice-card, .study-section').length };});
-    check(top.back && top.h1 === 'Admin' && /^(me|practice)\/site · main · [0-9a-f]{7}$/.test(top.info) && top.out && top.height < 180, 'the small top area: Back, "Admin", the repository line and Log out (' + top.info + ')');
-    check(top.width <= 960 + 2 * 66 && Math.abs(top.left * 2 + top.width - top.vw) <= 2, 'one centred column, about 960px wide (' + top.width + 'px incl. padding)');
-    check(top.hero === 0, 'no hero, no small labels and no cards on the page');
+    const top = await page.evaluate(() => { const t = document.querySelector('.a-hero'); return { back: !!t.querySelector('#back-link'), h1: t.querySelector('h1').textContent, info: document.querySelector('#session-info').textContent, out: !!t.querySelector('#logout'), kickers: [...document.querySelectorAll('main .study-section-heading .section-kicker')].map(e => e.textContent).join('|'), cards: document.querySelectorAll('.practice-config, .practice-card').length }; });
+    check(top.back && top.h1 === 'Admin.' && /^(me|practice)\/site · main · [0-9a-f]{7}$/.test(top.info) && top.out, 'the page hero holds Back, "Admin.", the repository line and Log out (' + top.info + ')');
+    check(top.kickers === '01 / TOPIC|02 / FILES|03 / SECTIONS|04 / PUBLISH|05 / UNDO' && top.cards >= 2, 'numbered section labels and cards, as on the other pages (' + top.kickers + ')');
     const heads = await page.locator('main h2').allTextContents();
-    check(heads.join('|') === 'Topic|Add files|Sections|Publish|Undo last publish', 'short headings: ' + heads.join(', '));
+    check(heads.join('|') === 'Choose a topic.|Add files.|Sections on the site.|Check and publish.|Undo last publish.', 'headings: ' + heads.join(' '));
     const deleteBtn = await page.locator('#delete-topic').evaluate(e => { const c = getComputedStyle(e); return { border: c.borderTopWidth, bg: c.backgroundColor, color: c.color, text: e.textContent }; });
     check(deleteBtn.border === '0px' && deleteBtn.bg === 'rgba(0, 0, 0, 0)' && /^Delete this topic/.test(deleteBtn.text) && (m => m && m[1] > m[2] && m[1] > m[3])(/rgb\((\d+), (\d+), (\d+)\)/.exec(deleteBtn.color)), '"Delete this topic" is a quiet red text button (' + deleteBtn.color + ')');
     const foot = await page.evaluate(() => { const f = document.querySelector('.site-footer'), brand = f.querySelector('.footer-brand').getBoundingClientRect(), nav = f.querySelector('.footer-nav'), n = nav.getBoundingClientRect(), fr = f.getBoundingClientRect();
       return { brand: [...f.querySelectorAll('.footer-brand a, .footer-brand span')].map(e => e.matches('[data-site-counts]') ? 'counts' : e.matches('.wordmark') ? 'logo' : '?').filter(x => x !== '?').join(','), links: [...nav.querySelectorAll('a')].map(a => a.textContent.trim().replace(/\s+/g, ' ')).join('|'), brandLeft: brand.left < fr.left + 120, navRight: n.right > fr.right - 120 }; });
     check(foot.brand === 'logo,counts' && foot.links === 'Privacy & YouTube|Admin|BACK TO TOP ↑' && foot.brandLeft && foot.navRight, 'footer: logo and counts on the left; Privacy, Admin and Back to top together on the right');
     // links while signed in
-    const targets = await page.evaluate(() => [...document.querySelectorAll('header a[href], footer a[href], .a-top a[href]')].filter(a => !a.getAttribute('href').startsWith('#') && a.getAttribute('href') !== 'admin.html').map(a => a.target + '/' + a.rel));
+    const targets = await page.evaluate(() => [...document.querySelectorAll('header a[href], footer a[href], .a-hero a[href]')].filter(a => !a.getAttribute('href').startsWith('#') && a.getAttribute('href') !== 'admin.html').map(a => a.target + '/' + a.rel));
     check(targets.length >= 5 && targets.every(t => t === '_blank/noopener'), 'while signed in, links to other pages open in a new tab (' + targets.length + ' links)');
     for (const [label, loc] of [['Privacy', page.locator('footer a', { hasText: 'Privacy' })], ['Back', page.locator('#back-link')]]) {
       const [pop] = await Promise.all([page.context().waitForEvent('page'), loc.click()]);
@@ -95,8 +94,22 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
     await page.locator('.site-footer a', { hasText: 'Admin' }).click(); await page.waitForTimeout(200);
     check(/admin\.html/.test(page.url()) && await page.locator('#topic').count() === 1, 'the Admin links do not reload the page while signed in');
     await page.click('#logout'); await page.waitForSelector('#signin[open]');
-    const after = await page.evaluate(() => [...document.querySelectorAll('header a[href], footer a[href], .a-top a[href]')].map(a => a.target).join(''));
+    const after = await page.evaluate(() => [...document.querySelectorAll('header a[href], footer a[href], .a-hero a[href]')].map(a => a.target).join(''));
     check(after === '' && await page.inputValue('#token') === '', 'after Log out the pop-up returns (empty token box) and links open normally again');
+  }
+
+  /* ============ the page you came from shows behind the sign-in pop-up ============ */
+  {
+    const s = await newSession(browser), { page } = s;
+    await page.goto(base + '/study.html'); await page.evaluate(() => window.scrollTo({ top: 600, behavior: 'instant' }));
+    await page.evaluate(() => document.querySelector('.footer-nav a[href="admin.html"]').click());
+    await page.waitForSelector('#signin[open]'); await page.waitForFunction(() => { const f = document.querySelector('#backdrop'); return f && f.contentWindow.scrollY > 0; });
+    const b = await page.evaluate(() => { const f = document.querySelector('#backdrop'), r = f.getBoundingClientRect(); return { path: f.contentWindow.location.pathname, y: f.contentWindow.scrollY, full: r.width === innerWidth && r.height === innerHeight, inert: f.hasAttribute('inert') }; });
+    check(/study\.html$/.test(b.path) && b.y === 600 && b.full && b.inert, 'behind the pop-up: the page Admin was clicked on, at the same scroll position, not clickable (' + b.path + ' at ' + b.y + ')');
+    await page.goto(base + '/admin.html#from=https%3A%2F%2Fexample.com%2F&y=0'); await page.reload(); await page.waitForSelector('#backdrop', { state: 'attached' });
+    check(await page.getAttribute('#backdrop', 'src') === 'index.html', 'an address that is not a page of this site is ignored (home page shown)');
+    await page.click('#practice'); await page.waitForSelector('#topic');
+    check(await page.locator('#backdrop').count() === 0, 'the background page is removed after sign-in');
   }
 
   /* ============ sign-in, token handling, and what the page may talk to ============ */
@@ -131,7 +144,7 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
     check(gh.log.length > 3 && gh.log.slice(wrongTry).every(r => r.headers.authorization === 'Bearer ' + TOKEN), 'every request to GitHub after sign-in carried the token');
     check(s.requests.filter(r => !/^https:\/\/api\.github\.com\//.test(r.url)).every(r => r.url.startsWith(base) && !r.auth), 'the token went nowhere but api.github.com; every other request was to this site');
     check(s.requests.every(r => r.url.startsWith(base) || r.url.startsWith('https://api.github.com/')), 'the page contacted no other address');
-    check(!s.requests.some(r => /\/(books\.json|assets\/audio-links\.js|chapters\/|resources\/)/.test(r.url.replace(base, '/'))), 'repository files were read from GitHub at the commit, not from the live website');
+    check(!s.requests.some(r => !r.framed && /\/(books\.json|assets\/audio-links\.js|chapters\/|resources\/)/.test(r.url.replace(base, '/'))), 'repository files were read from GitHub at the commit, not from the live website');
     check(gh.log.some(r => /\/git\/trees\//.test(r.path)) && gh.log.some(r => /\/git\/blobs\//.test(r.path)), 'it read the commit\'s tree and files through the git API');
     const opts = await page.locator('#topic option').evaluateAll(os => os.map(o => ({ v: o.value, d: o.disabled, t: o.textContent })));
     check(opts.filter(o => o.d).length === 3 && opts.filter(o => o.d).every(o => /original book/.test(o.t)), 'the three original books are listed but cannot be selected');
@@ -439,7 +452,7 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
     const foot = page.locator('.site-footer .footer-nav a', { hasText: 'Admin' });
     check(await foot.count() === 1 && await foot.getAttribute('href') === 'admin.html', 'the footer has a small Admin link');
     await foot.click(); await page.waitForSelector('#repo');
-    check(page.url().endsWith('/admin.html'), 'the footer link opens the admin page');
+    check(/\/admin\.html#from=index\.html&y=\d+$/.test(page.url()), 'the footer link opens the admin page, noting the page it was clicked on (' + page.url().replace(base, '') + ')');
     await s.ctx.close();
   }
 
