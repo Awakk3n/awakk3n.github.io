@@ -6,7 +6,7 @@
   'use strict';
 
   var STORAGE_KEY = 'field-theme';
-  var THEME_COLORS = { dark: '#080d14', light: '#eeece3' };
+  var THEME_COLORS = { dark: '#060708', light: '#eeece3' };
 
   var theme = 'dark';
   try {

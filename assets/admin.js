@@ -13,6 +13,8 @@
   var I = window.FieldImport;
   var app = document.getElementById('app'), live = document.getElementById('live');
   var LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+  var EMBED = window.parent !== window && /^#embed$/.test(location.hash);   // opened as a layer over another page
+  function tell(message) { window.parent.postMessage({ fieldAdmin: message }, location.origin); }
   var POLL_MS = LOCAL && Number(new URLSearchParams(location.search).get('poll')) > 0 ? Number(new URLSearchParams(location.search).get('poll')) : 5000;
   var API = 'https://api.github.com';
 
@@ -277,6 +279,10 @@
     return PUBLIC_PAGE.test(page) ? { page: page, y: y } : { page: 'index.html', y: 0 };
   }
   function syncBackdrop() {
+    if (EMBED) {                                   // opened as a layer: the real page is behind, so only the pop-up is drawn until sign-in
+      document.documentElement.classList.toggle('admin-veil', S.stage === 'login');
+      tell('ready'); return;
+    }
     var frame = document.getElementById('backdrop');
     document.body.classList.toggle('has-backdrop', S.stage === 'login');
     if (S.stage !== 'login') { if (frame) frame.remove(); return; }
@@ -304,22 +310,20 @@
     syncLinks();
   }
 
-  /* While signed in, links to other pages open in a new tab, so this tab (and the token in its memory) stays. The Admin links just scroll to the top. */
+  /* Links go where they say, in this tab. Opened as a layer, they must move the whole window, not just the layer. */
   function syncLinks() {
-    var out = S.stage !== 'login';
+    if (!EMBED) return;
     [].forEach.call(document.querySelectorAll('a[href]'), function (a) {
       var href = a.getAttribute('href');
-      if (!href || href.charAt(0) === '#' || href === 'admin.html' || a.getAttribute('rel') === 'noopener noreferrer') return;
-      if (out) { a.target = '_blank'; a.rel = 'noopener'; a.setAttribute('data-admin-tab', '1'); }
-      else if (a.hasAttribute('data-admin-tab')) { a.removeAttribute('target'); a.removeAttribute('rel'); a.removeAttribute('data-admin-tab'); }
+      if (href && href.charAt(0) !== '#' && href !== 'admin.html' && !a.target) a.target = '_top';
     });
   }
   document.addEventListener('click', function (e) {
     var a = e.target.closest && e.target.closest('a[href="admin.html"]');
     if (a && S.stage !== 'login' && !e.defaultPrevented && !e.button && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); window.scrollTo(0, 0); }
   });
-  // the Back link's own "go back in this tab" must not run while signed in: it opens in a new tab instead
-  backLink.addEventListener('click', function (e) { if (S.stage !== 'login') e.stopPropagation(); });
+  // in the layer, Back closes the layer
+  backLink.addEventListener('click', function (e) { if (EMBED) { e.preventDefault(); e.stopPropagation(); tell('close'); } });
   function goBack() { backLink.click(); }
 
   function renderLogin() {
@@ -926,9 +930,9 @@
     }).catch(function (e) { S.undo = { error: explain(e) }; renderUndo(); });
   }
 
-  window.addEventListener('beforeunload', function (e) {
-    if ((S.stage === 'main' && S.uploads.length) || (S.stage === 'publishing' && S.pub && !S.pub.error && S.pub.build && S.pub.build.state !== 'success')) { e.preventDefault(); e.returnValue = ''; }
-  });
+  function unfinished() { return !!((S.stage === 'main' && S.uploads.length) || (S.stage === 'publishing' && S.pub && !S.pub.error && S.pub.build && S.pub.build.state !== 'success')); }
+  window.FieldAdminDirty = unfinished;
+  window.addEventListener('beforeunload', function (e) { if (unfinished()) { e.preventDefault(); e.returnValue = ''; } });
 
   render();
 })();

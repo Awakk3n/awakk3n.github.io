@@ -151,7 +151,7 @@ details.admin-details > summary { cursor: pointer; font: 500 var(--fs-sm) var(--
 .admin-backdrop { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; z-index: 1000; background: var(--bg); }
 body.has-backdrop { overflow: hidden; }
 .admin-dialog { width: min(420px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; padding: var(--s5) var(--s5) var(--s4); color: var(--text); background: linear-gradient(140deg, var(--surface), var(--bg-2)); background-color: var(--bg); border: 1px solid var(--border-strong); box-shadow: 0 20px 60px rgba(0, 0, 0, .45); }
-.admin-dialog::backdrop { background: rgba(4, 8, 14, .6); }
+.admin-dialog::backdrop { background: rgba(0, 0, 0, .6); }
 .a-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); margin: 0 0 var(--s4); border-bottom: 1px solid var(--border); padding-bottom: var(--s3); }
 .a-dialog-head h2 { font: 700 1.6rem/1.1 var(--font-head); letter-spacing: -.045em; margin: 0; }
 .a-close { display: grid; place-content: center; width: 40px; height: 40px; margin-right: -8px; background: none; border: 1px solid transparent; border-radius: var(--radius-sm); color: var(--muted); font-size: 18px; cursor: pointer; }
@@ -159,3 +159,7 @@ body.has-backdrop { overflow: hidden; }
 .a-form { display: grid; align-content: start; }
 .admin-dialog .button { width: 100%; min-width: 0; margin-top: var(--s2); }
 .a-dialog-foot { margin-top: var(--s3); text-align: center; }
+
+/* opened as a layer over another page: until sign-in only the pop-up and its dimming are drawn */
+html.admin-veil, html.admin-veil body { background: transparent; }
+.admin-veil body::before, .admin-veil .topbar, .admin-veil .skip-link, .admin-veil .a-hero, .admin-veil .site-footer, .admin-veil .field-canvas, .admin-veil .field-lights { display: none; }

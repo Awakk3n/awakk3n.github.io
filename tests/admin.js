@@ -83,33 +83,37 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
     const foot = await page.evaluate(() => { const f = document.querySelector('.site-footer'), brand = f.querySelector('.footer-brand').getBoundingClientRect(), nav = f.querySelector('.footer-nav'), n = nav.getBoundingClientRect(), fr = f.getBoundingClientRect();
       return { brand: [...f.querySelectorAll('.footer-brand a, .footer-brand span')].map(e => e.matches('[data-site-counts]') ? 'counts' : e.matches('.wordmark') ? 'logo' : '?').filter(x => x !== '?').join(','), links: [...nav.querySelectorAll('a')].map(a => a.textContent.trim().replace(/\s+/g, ' ')).join('|'), brandLeft: brand.left < fr.left + 120, navRight: n.right > fr.right - 120 }; });
     check(foot.brand === 'logo,counts' && foot.links === 'Privacy & YouTube|Admin|BACK TO TOP ↑' && foot.brandLeft && foot.navRight, 'footer: logo and counts on the left; Privacy, Admin and Back to top together on the right');
-    // links while signed in
-    const targets = await page.evaluate(() => [...document.querySelectorAll('header a[href], footer a[href], .a-hero a[href]')].filter(a => !a.getAttribute('href').startsWith('#') && a.getAttribute('href') !== 'admin.html').map(a => a.target + '/' + a.rel));
-    check(targets.length >= 5 && targets.every(t => t === '_blank/noopener'), 'while signed in, links to other pages open in a new tab (' + targets.length + ' links)');
-    for (const [label, loc] of [['Privacy', page.locator('footer a', { hasText: 'Privacy' })], ['Back', page.locator('#back-link')]]) {
-      const [pop] = await Promise.all([page.context().waitForEvent('page'), loc.click()]);
-      await pop.waitForLoadState('domcontentloaded'); const url = pop.url(); await pop.close();
-      check(/(privacy|index)\.html/.test(url) && /^http/.test(page.url()) && /admin\.html/.test(page.url()) && await page.locator('#topic').count() === 1, label + ' opened ' + url.replace(base, '') + ' in a new tab and this tab is still signed in');
-    }
+    // links while signed in stay in this tab
+    const targets = await page.evaluate(() => [...document.querySelectorAll('header a[href], footer a[href], .a-hero a[href]')].map(a => a.target).join(''));
+    check(targets === '', 'while signed in, no link is forced into a new tab');
     await page.locator('.site-footer a', { hasText: 'Admin' }).click(); await page.waitForTimeout(200);
     check(/admin\.html/.test(page.url()) && await page.locator('#topic').count() === 1, 'the Admin links do not reload the page while signed in');
     await page.click('#logout'); await page.waitForSelector('#signin[open]');
-    const after = await page.evaluate(() => [...document.querySelectorAll('header a[href], footer a[href], .a-hero a[href]')].map(a => a.target).join(''));
-    check(after === '' && await page.inputValue('#token') === '', 'after Log out the pop-up returns (empty token box) and links open normally again');
+    check(await page.inputValue('#token') === '', 'after Log out the pop-up returns with an empty token box');
+    await page.click('#practice'); await page.waitForSelector('#topic'); await page.locator('.topbar .wordmark').click(); await page.waitForURL(/index\.html/);
+    check(page.context().pages().length === 1, 'the logo goes to the home page in the same tab');
   }
 
-  /* ============ the page you came from shows behind the sign-in pop-up ============ */
+  /* ============ Admin opens over the current page without leaving it ============ */
   {
     const s = await newSession(browser), { page } = s;
-    await page.goto(base + '/study.html'); await page.evaluate(() => window.scrollTo({ top: 600, behavior: 'instant' }));
-    await page.evaluate(() => document.querySelector('.footer-nav a[href="admin.html"]').click());
-    await page.waitForSelector('#signin[open]'); await page.waitForFunction(() => { const f = document.querySelector('#backdrop'); return f && f.contentWindow.scrollY > 0; });
-    const b = await page.evaluate(() => { const f = document.querySelector('#backdrop'), r = f.getBoundingClientRect(); return { path: f.contentWindow.location.pathname, y: f.contentWindow.scrollY, full: r.width === innerWidth && r.height === innerHeight, inert: f.hasAttribute('inert') }; });
-    check(/study\.html$/.test(b.path) && b.y === 600 && b.full && b.inert, 'behind the pop-up: the page Admin was clicked on, at the same scroll position, not clickable (' + b.path + ' at ' + b.y + ')');
-    await page.goto(base + '/admin.html#from=https%3A%2F%2Fexample.com%2F&y=0'); await page.reload(); await page.waitForSelector('#backdrop', { state: 'attached' });
-    check(await page.getAttribute('#backdrop', 'src') === 'index.html', 'an address that is not a page of this site is ignored (home page shown)');
-    await page.click('#practice'); await page.waitForSelector('#topic');
-    check(await page.locator('#backdrop').count() === 0, 'the background page is removed after sign-in');
+    await page.goto(base + '/study.html'); await page.evaluate(() => { window.__same = 1; window.scrollTo({ top: 600, behavior: 'instant' }); });
+    const click = () => page.evaluate(() => document.querySelector('.footer-nav a[href="admin.html"]').click());
+    const layer = page.frameLocator('.admin-overlay'), gone = async () => { await page.waitForSelector('.admin-overlay', { state: 'detached' }); return page.evaluate(() => window.__same === 1 && window.scrollY === 600); };
+    await click(); await layer.locator('#signin[open]').waitFor(); await page.waitForSelector('.admin-overlay.is-ready');
+    check(await page.evaluate(() => window.__same === 1 && window.scrollY === 600) && /study\.html$/.test(page.url()), 'the pop-up opens over the page without reloading or scrolling it');
+    check(await page.evaluate(() => document.querySelector('.admin-overlay').contentDocument.activeElement.id) === 'repo', 'the cursor is in the first box');
+    await page.keyboard.press('Escape'); check(await gone(), 'Esc closes it and the page is as it was');
+    await click(); await layer.locator('#signin-close').click(); check(await gone(), 'the close button does too');
+    await click(); await layer.locator('#signin[open]').waitFor(); await page.goBack(); check(await gone(), 'and so does the browser\'s Back button');
+    await click(); await layer.locator('#practice').click(); await layer.locator('#topic').waitFor();
+    await layer.locator('#file-input').setInputFiles(md('notes.md', '# Notes\n\nText.\n')); await layer.locator('[data-upload]').waitFor();
+    page.once('dialog', d => d.dismiss()); await page.goBack(); await page.waitForTimeout(300);
+    check(await page.locator('.admin-overlay').count() === 1, 'with unpublished files, Back asks first and Cancel keeps Admin open');
+    page.once('dialog', d => d.accept()); await page.goBack(); check(await gone(), 'accepting closes it');
+    await page.evaluate(() => { window.YT = {}; }); await click(); await page.waitForURL(/admin\.html#from=study\.html&y=600$/);
+    await page.waitForSelector('#signin[open]');
+    check(await page.locator('#backdrop').count() === 1, 'with YouTube\'s script on the page, Admin loads as its own page (the earlier page shown behind)');
   }
 
   /* ============ sign-in, token handling, and what the page may talk to ============ */
@@ -451,8 +455,8 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
     check(await page.locator('.nav-actions .header-utility').first().isVisible() && (await page.locator('.nav-actions .header-utility').first().innerText()) === 'Admin', 'opening the header shows Admin first');
     const foot = page.locator('.site-footer .footer-nav a', { hasText: 'Admin' });
     check(await foot.count() === 1 && await foot.getAttribute('href') === 'admin.html', 'the footer has a small Admin link');
-    await foot.click(); await page.waitForSelector('#repo');
-    check(/\/admin\.html#from=index\.html&y=\d+$/.test(page.url()), 'the footer link opens the admin page, noting the page it was clicked on (' + page.url().replace(base, '') + ')');
+    await foot.click(); await page.frameLocator('.admin-overlay').locator('#repo').waitFor();
+    check(/index\.html/.test(page.url()), 'the footer link opens Admin over the home page, without leaving it');
     await s.ctx.close();
   }
 
