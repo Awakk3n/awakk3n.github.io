@@ -40,7 +40,21 @@ Own events are sent with `FieldSite.track(name, params)`, which does nothing whe
 | `audio_play`, `audio_complete` | audio is started, or finishes | `chapter_id`, `book` |
 | `practice_start` | a question's timer is first started | `question_id`, `question_type`, `difficulty` |
 | `practice_complete` | an attempt is saved | the same, and `score` |
-| `search` | typing in the search box settles | `search_term`, `result_count` |
+| `search` | typing settles in any search or filter box | `search_term`, `result_count` |
+| `section_time` | the reader moves on from a chapter section, or leaves the page | `chapter_id`, `book`, `section_name`, `reading_seconds` |
+| `section_jump` | a link to a place on the same page is followed | `section_name` |
+| `resume_reading` | Resume is pressed | `chapter_id`, `book`, `percent_scrolled` |
+| `text_size_change` | A− or A+ | `chapter_id`, `book`, `method` (`smaller` or `larger`) |
+| `print_chapter` | a chapter is printed | `chapter_id`, `book` |
+| `theme_change` | light or dark is chosen | `method` |
+| `library_filter` | a volume or reference filter is chosen | `method` (what was chosen) |
+| `random_chapter` | the random chapter button | `chapter_id` |
+| `study_export`, `study_import` | study data is saved or loaded | none |
+| `exception` | something on a page fails | `description`, `fatal` |
+
+Section time counts only while the page is showing, was touched in the last two minutes and has chapter text 40% down the window; under five seconds is not reported. `assets/js/error-log.js` loads first on every public page and keeps failures from this site's own files (at most five per page, without query strings or quoted text) until `analytics.js` sends them. Links from the Share button carry `utm_source=share_button&utm_medium=referral`.
+
+In GA4, `search_term`, `method` and `percent_scrolled` are built in. Register `chapter_id`, `book`, `question_id`, `question_type`, `difficulty`, `section_name` and `description` as event-scoped custom dimensions, and `score`, `result_count` and `reading_seconds` as custom metrics.
 
 ## Search Console
 `index.html` carries the `google-site-verification` tag; removing it un-verifies the site. `scripts/package-site.js` writes `sitemap.xml` into the deployed site from the catalogue (chapters, volume pages, references; complete books are left out as duplicates). `robots.txt` points crawlers to it.

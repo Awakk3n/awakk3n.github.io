@@ -176,6 +176,7 @@
     var url = URL.createObjectURL(blob), anchor = document.createElement('a');
     anchor.href = url; anchor.download = 'product-field-learning-data-' + new Date().toISOString().slice(0,10) + '.json'; document.body.appendChild(anchor); anchor.click(); anchor.remove(); window.setTimeout(function () { URL.revokeObjectURL(url); }, 1200);
     $('#data-status').textContent = 'Learning data exported. Keep the JSON file somewhere safe.';
+    F.track('study_export');                      // that it happened, nothing from the file
   });
   $('#import-study-data').addEventListener('change', function () {
     var file = this.files && this.files[0]; if (!file) return;
@@ -219,6 +220,7 @@
         });
         $('#data-status').textContent = 'Import complete. Existing reading progress was kept where it was further along.';
         renderPaths();
+        F.track('study_import');
       } catch (e) { $('#data-status').textContent = 'Could not import this file: ' + e.message; }
       $('#import-study-data').value = '';
     };

@@ -22,6 +22,7 @@
   var book;
   function trackChapter(name, extra) { F.track(name, Object.assign({ chapter_id: chapter.id, book: book.title }, extra)); }   // Analytics
   var DEPTH_MARKS = [25, 50, 75], depthSent = 0;       // Analytics: how far down the chapter this visit got, to show where readers stop
+  var sectionHeadings = [];             // the chapter's h2 and h3, once the outline is built
   var audio = {};
   var content = F.$('#chapter-content');
   var outline = F.$('#chapter-outline');
@@ -63,6 +64,50 @@
     }
   }
 
+  /* Analytics: seconds each section spends in front of the reader, the nearest thing to an attention map without recording anyone.
+     Time counts only while the page is showing, was touched in the last two minutes, and has chapter text at the reading line. A
+     section is reported when the reader moves on from it; whatever is left goes when the page is hidden or closed. */
+  var IDLE_AFTER_MS = 120000, MIN_SECTION_SECONDS = 5;     // less than this is scrolling past
+  var READING_LINE = 0.4;                                  // share of the window's height, from the top
+  var sectionSeconds = Object.create(null), sectionNow = '', touched = Date.now();
+
+  function sectionAtReadingLine() {
+    if (!chapter || fullBookLoading) return '';
+    var line = window.innerHeight * READING_LINE, box = content.getBoundingClientRect();
+    if (box.top > line || box.bottom < line) return '';
+    var low = 0, high = sectionHeadings.length - 1, at = -1;
+    while (low <= high) {
+      var mid = (low + high) >> 1;
+      if (sectionHeadings[mid].getBoundingClientRect().top <= line) { at = mid; low = mid + 1; } else high = mid - 1;
+    }
+    if (at < 0) return 'Start of chapter';
+    var name = sectionHeadings[at].textContent.trim();
+    for (var i = at - 1; sectionHeadings[at].tagName === 'H3' && i >= 0; i--) {   // "Example" alone could be any of several
+      if (sectionHeadings[i].tagName === 'H2') { name = sectionHeadings[i].textContent.trim() + ' › ' + name; break; }
+    }
+    return name.slice(0, 100);
+  }
+  function sendSectionTime(name) {
+    if (!(sectionSeconds[name] >= MIN_SECTION_SECONDS)) return;
+    trackChapter('section_time', { section_name: name, reading_seconds: sectionSeconds[name] });
+    delete sectionSeconds[name];
+  }
+  function sendAllSectionTime() { Object.keys(sectionSeconds).forEach(sendSectionTime); }
+
+  window.setInterval(function () {
+    if (!window.gtag || document.visibilityState !== 'visible' || Date.now() - touched > IDLE_AFTER_MS) return;
+    var name = sectionAtReadingLine();
+    if (name !== sectionNow) { sendSectionTime(sectionNow); sectionNow = name; }
+    if (name) sectionSeconds[name] = (sectionSeconds[name] || 0) + 1;
+  }, 1000);
+  ['scroll', 'pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'].forEach(function (type) {
+    window.addEventListener(type, function () { touched = Date.now(); }, { passive: true });
+  });
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden') sendAllSectionTime(); else touched = Date.now();
+  });
+  window.addEventListener('pagehide', sendAllSectionTime);
+
   function queueProgressUpdate() {
     if (progressQueued) return;
     progressQueued = true;
@@ -79,12 +124,14 @@
     button.hidden = false;
     button.onclick = function () {
       button.hidden = true;
+      trackChapter('resume_reading', { percent_scrolled: Math.round(saved * 100) });
       window.scrollTo({ top: saved * Math.max(1, document.documentElement.scrollHeight - window.innerHeight), behavior: F.scrollBehavior() });
     };
   }
 
   function makeOutline() {
     var headings = F.$$('h2, h3', content);
+    sectionHeadings = headings;
     outline.innerHTML = '';
     if (!headings.length) {
       outline.innerHTML = '<span class="outline-placeholder">No section headings in this chapter.</span>';
@@ -301,10 +348,12 @@
           updateProgress();
           var error = F.$('#content-error');
           error.hidden = false;
+          F.trackError('markdown renderer did not load: ' + chapter.id);
           error.innerHTML = 'Markdown styling could not load. The chapter is shown as plain text. <a href="' + F.esc(chapter.file) + '" target="_blank" rel="noopener">Open the Markdown source</a>.';
         }
       });
     }).catch(function () {
+      F.trackError('chapter did not load: ' + chapter.id);
       var error = F.$('#content-error');
       error.hidden = false;
       error.innerHTML = 'The chapter could not be loaded. Re-run <code>python scripts/build_site_data.py</code> after adding a chapter, or open the Markdown source directly: <a href="' + F.esc(chapter.file) + '" target="_blank" rel="noopener">' + F.esc(chapter.file.split('/').pop()) + '</a>.';
@@ -321,6 +370,7 @@
     outline.innerHTML = '<span class="outline-placeholder">Preparing the book outline…</span>';
 
     function revealLoadError(message) {
+      F.trackError('full book did not load: ' + chapter.id);
       var error = F.$('#content-error');
       error.hidden = false;
       error.innerHTML = message + ' <a href="' + F.esc(chapter.file) + '" target="_blank" rel="noopener">Open the Markdown source</a>.';
@@ -596,6 +646,7 @@
       renderNextChunk();
     }).catch(function () {
       fullBookLoading = false;
+      F.trackError('full book did not load: ' + chapter.id);
       var error = F.$('#content-error');
       error.hidden = false;
       error.innerHTML = 'The complete book could not be loaded. <a href="' + F.esc(chapter.file) + '" target="_blank" rel="noopener">Open the Markdown source</a>.';
@@ -684,6 +735,7 @@
     chapter = chapters.find(function (item) { return item.id === id; });
     if (!chapter) {
       document.title = 'Chapter not found — The Product Field';
+      F.trackError('chapter not found: ' + String(id).slice(0, 60));
       F.$('#reader-title').textContent = 'Chapter not found';
       F.$('#reader-title-small').textContent = 'Chapter unavailable';
       F.$('#reader-byline').textContent = '';
@@ -733,6 +785,7 @@
     F.rememberProgress(chapter.id, F.rememberProgress(chapter.id, null) || 0);
     loadChapterContent();
   }).catch(function () {
+    F.trackError('library did not load');
     F.$('#reader-title').textContent = 'The library could not be loaded';
     content.innerHTML = '<p>Reload the page. If this is a manually edited copy, rebuild its local data with <code>python scripts/build_site_data.py</code>.</p>';
   });
@@ -790,6 +843,8 @@
   function currentChapterUrl() {
     var url = new URL(chapter.readUrl, location.href);
     url.hash = '';
+    url.searchParams.set('utm_source', 'share_button');     // so Analytics can tell a visit that came from a shared link
+    url.searchParams.set('utm_medium', 'referral');
     return url.href;
   }
 
@@ -838,6 +893,7 @@
   var printButton = F.$('#print-chapter');
   if (printButton) printButton.addEventListener('click', function () { window.print(); });
   window.addEventListener('scroll', queueProgressUpdate, { passive: true });
+  window.addEventListener('beforeprint', function () { if (chapter) trackChapter('print_chapter'); });   // the button or the browser's own
   doneButton.addEventListener('click', function () {
     if (!chapter) return;
     var completed = F.isRead(chapter.id);
@@ -867,6 +923,7 @@
     if (savedSize) setTextSize(savedSize);
   } catch (error) { /* storage blocked */ }
   syncTextSizeButtons();
-  F.$('#text-smaller').addEventListener('click', function () { changeTextSize(-1); });
-  F.$('#text-larger').addEventListener('click', function () { changeTextSize(1); });
+  function pickTextSize(delta, method) { changeTextSize(delta); if (chapter) trackChapter('text_size_change', { method: method }); }
+  F.$('#text-smaller').addEventListener('click', function () { pickTextSize(-1, 'smaller'); });
+  F.$('#text-larger').addEventListener('click', function () { pickTextSize(1, 'larger'); });
 })();
