@@ -20,6 +20,7 @@
   var chapters = [];
   var chapter;
   var book;
+  function trackChapter(name, extra) { F.track(name, Object.assign({ chapter_id: chapter.id, book: book.title }, extra)); }   // Analytics
   var audio = {};
   var content = F.$('#chapter-content');
   var outline = F.$('#chapter-outline');
@@ -43,6 +44,7 @@
     var current = Math.min(1, Math.max(0, window.scrollY / scrollable));
     var saved = F.rememberProgress(chapter.id, null);
     if (current - saved >= PROGRESS_WRITE_STEP) F.rememberProgress(chapter.id, current);
+    if (saved < F.READ_THRESHOLD && F.isRead(chapter.id)) trackChapter('chapter_complete', { method: 'scroll' });
     var value = Math.max(current, saved);
     var percent = Math.round(value * 100);
     if (percent !== shownPercent) {          // touch the DOM only when something changed
@@ -644,6 +646,7 @@
     var next = index >= 0 ? book.chapters[index + 1] : null;
     window.FieldAudio.mount(panel, {
       chapterId: chapter.id,
+      book: book.title,
       title: chapter.title,
       url: url,
       next: next ? { label: next.label, title: next.title, url: next.readUrl } : null
@@ -744,10 +747,11 @@
   var bookmarkButton = F.$('#bookmark-chapter');
   if (bookmarkButton) bookmarkButton.addEventListener('click', function () {
     if (!chapter) return;
-    var saved = getBookmarks();
-    if (saved[chapter.id]) delete saved[chapter.id]; else saved[chapter.id] = { title: chapter.title, url: chapter.readUrl, book: chapter.bookTitle || '' };
+    var saved = getBookmarks(), adding = !saved[chapter.id];
+    if (adding) saved[chapter.id] = { title: chapter.title, url: chapter.readUrl, book: chapter.bookTitle || '' }; else delete saved[chapter.id];
     F.writeJSON(BOOKMARKS_KEY, saved);
     setBookmarkState();
+    if (adding) trackChapter('chapter_save');
   });
   function showReaderToast(message) {
     var toast = F.$('#reader-toast');
@@ -807,14 +811,14 @@
     var url = currentChapterUrl();
     if (navigator.share) {
       navigator.share({ title: chapter.title + ' — The Product Field', text: 'Read this chapter in The Product Field.', url: url })
-        .then(function () { showReaderToast('Share completed.'); })
+        .then(function () { showReaderToast('Share completed.'); trackChapter('share', { method: 'share_sheet' }); })
         .catch(function (error) { if (!error || error.name !== 'AbortError') copyToClipboard(url); });
     } else { copyToClipboard(url); }
   });
 
   function copyToClipboard(url) {
     if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) {
-      navigator.clipboard.writeText(url).then(function () { showReaderToast('Chapter link copied to clipboard.'); })
+      navigator.clipboard.writeText(url).then(function () { showReaderToast('Chapter link copied to clipboard.'); trackChapter('share', { method: 'copy_link' }); })
         .catch(function () { revealCopyFallback(url); });
       return;
     }
@@ -826,7 +830,7 @@
   var selectShare = F.$('#select-share-url');
   if (selectShare) selectShare.addEventListener('click', function () {
     var field = F.$('#share-url'); field.focus(); field.select();
-    try { if (document.execCommand('copy')) { F.$('#share-fallback').hidden = true; showReaderToast('Chapter link copied.'); return; } } catch (e) {}
+    try { if (document.execCommand('copy')) { F.$('#share-fallback').hidden = true; showReaderToast('Chapter link copied.'); trackChapter('share', { method: 'copy_link' }); return; } } catch (e) {}
     showReaderToast('URL selected. Use your device’s copy command.');
   });
   var printButton = F.$('#print-chapter');
@@ -836,6 +840,7 @@
     if (!chapter) return;
     var completed = F.isRead(chapter.id);
     F.rememberProgress(chapter.id, completed ? 0 : 1);
+    if (!completed) trackChapter('chapter_complete', { method: 'button' });
     updateProgress();
     showReaderToast(completed ? 'Marked as unread' : 'Marked as read');      // feedback in place: the page stays exactly where it is
   });

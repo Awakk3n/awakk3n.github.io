@@ -238,6 +238,7 @@
           clearTimers();
           clearPosition(chapterId);
           say('Finished.');
+          F.track('audio_complete', { chapter_id: chapterId, book: options.book });
           if (options.next && options.next.url) {
             var next = element('a', 'audio-next', 'Next: ' + options.next.label + ' · ' + options.next.title);
             next.href = options.next.url;
@@ -289,6 +290,7 @@
       actions.hidden = true;
       termsLead.nodeValue = 'Playing through YouTube · '; termsLink.textContent = 'Terms of Service';      // the consent line becomes a short attribution once playing
       say('Starting…');
+      F.track('audio_play', { chapter_id: chapterId, book: options.book });
 
       var rect = stage.getBoundingClientRect();
       if (rect.top < 0 || rect.bottom > window.innerHeight) stage.scrollIntoView({ block: 'center', behavior: F.scrollBehavior() });
