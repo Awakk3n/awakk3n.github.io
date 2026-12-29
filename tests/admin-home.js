@@ -4,7 +4,7 @@
    Run:  node tests/admin-home.js */
 const fs = require('fs'), os = require('os'), path = require('path'), cp = require('child_process'), assert = require('assert');
 const root = path.resolve(__dirname, '..');
-const I = require(path.join(root, 'assets', 'import-core.js'));
+const I = require(path.join(root, 'assets', 'js', 'import-core.js'));
 const { launch, context } = require('./lib');
 
 function findPython() {
@@ -19,11 +19,11 @@ fs.mkdirSync(site);
 for (const n of fs.readdirSync(root)) if (!new Set(['.git', 'node_modules', '_site', 'EntireWebSite']).has(n)) fs.cpSync(path.join(root, n), path.join(site, n), { recursive: true });
 const abs = p => path.join(site, p), rd = p => fs.readFileSync(abs(p), 'utf8');
 const sh = (cmd, args) => cp.spawnSync(cmd, args, { cwd: site, encoding: 'utf8' });
-function build() { const r = sh(python, ['build_site_data.py']); assert.strictEqual(r.status, 0, 'build failed:\n' + r.stdout + r.stderr); const l = sh('node', ['tests/check-links.js']); assert.strictEqual(l.status, 0, 'links:\n' + l.stdout); }
+function build() { const r = sh(python, ['scripts/build_site_data.py']); assert.strictEqual(r.status, 0, 'build failed:\n' + r.stdout + r.stderr); const l = sh('node', ['tests/check-links.js']); assert.strictEqual(l.status, 0, 'links:\n' + l.stdout); }
 function listAll(dir) { return fs.readdirSync(abs(dir)).map(f => dir + '/' + f); }
 function state() {
   const books = JSON.parse(rd('books.json')), files = {}, paths = [];
-  ['assets/audio-links.js', 'resources/04_glossary.md', 'assets/resource-data.js', 'books.json'].forEach(p => { files[p] = rd(p); });
+  ['assets/data/audio-links.js', 'resources/04_glossary.md', 'assets/data/resource-data.js', 'books.json'].forEach(p => { files[p] = rd(p); });
   if (fs.existsSync(abs('retired-topics.json'))) files['retired-topics.json'] = rd('retired-topics.json');
   books.forEach(b => b.managed && b.chapters.forEach(c => { if (c.kind !== 'full-book' && fs.existsSync(abs(c.file))) files[c.file] = rd(c.file); }));
   listAll('chapters').forEach(p => paths.push(p)); Object.keys(files).forEach(p => paths.push(p));
@@ -64,7 +64,7 @@ function commit(plan) {
     check(!/Home test topic|Original tagline/.test(h.panel), 'the old title and tagline are gone from the panel');
     check(/A renamed topic/.test(h.body) && !/Home test topic/.test(h.body), 'the new title shows in the library list too, and the old one is nowhere on the page');
     check(h.errors.length === 0, 'the home page has no console errors after the edit' + (h.errors.length ? ': ' + h.errors.join('|') : ''));
-    const lib = rd('assets/library-data.js'); check(lib.includes('A renamed topic') && lib.includes('Complete Book — A renamed topic'), 'the generated site data carries the new title (including the "Complete Book" entry)');
+    const lib = rd('assets/data/library-data.js'); check(lib.includes('A renamed topic') && lib.includes('Complete Book — A renamed topic'), 'the generated site data carries the new title (including the "Complete Book" entry)');
 
     const del = I.planDeleteTopic(state(), id); commit(del); build();
     h = await home();

@@ -1,5 +1,5 @@
 /* THE PRODUCT FIELD — full-text search over the generated inverted index.
-   Loaded with `defer` after assets/search-index.js, so the index is ready at start-up. */
+   Loaded with `defer` after assets/data/search-index.js, so the index is ready at start-up. */
 (function () {
   'use strict';
 

@@ -30,9 +30,9 @@ books.forEach(b => b.chapters.forEach(c => {
 // files in chapters/ that no book refers to are reported (they do not break the site, so this is a warning, not a failure)
 const orphans = fs.readdirSync(path.join(root, 'chapters')).filter(f => !referenced.has('chapters/' + f));
 if (orphans.length) console.warn('warning: ' + orphans.length + ' file(s) in chapters/ are not used by any book:', orphans.slice(0, 5).join(', ') + (orphans.length > 5 ? ', …' : ''));
-(read('assets/resource-data.js').match(/"id":\s*"([a-z-]+)"/g) || []).forEach(m => resourceIds.add(m.replace(/.*"([a-z-]+)"$/, '$1')));
+(read('assets/data/resource-data.js').match(/"id":\s*"([a-z-]+)"/g) || []).forEach(m => resourceIds.add(m.replace(/.*"([a-z-]+)"$/, '$1')));
 // 2. every link in pages, scripts and generated content
-const sources = [...fs.readdirSync(root).filter(f => f.endsWith('.html')), ...fs.readdirSync(path.join(root, 'assets')).filter(f => f.endsWith('.js')).map(f => 'assets/' + f), ...fs.readdirSync(path.join(root, 'chapters')).filter(f => f.endsWith('.content.js')).map(f => 'chapters/' + f)];
+const sources = [...fs.readdirSync(root).filter(f => f.endsWith('.html')), ...['js', 'data'].flatMap(d => fs.readdirSync(path.join(root, 'assets', d)).filter(f => f.endsWith('.js')).map(f => 'assets/' + d + '/' + f)), ...fs.readdirSync(path.join(root, 'chapters')).filter(f => f.endsWith('.content.js')).map(f => 'chapters/' + f)];
 const staticAnchors = {}; fs.readdirSync(root).filter(f => f.endsWith('.html')).forEach(f => { staticAnchors[f] = new Set([...read(f).matchAll(/\bid="([^"]+)"/g)].map(m => m[1])); });
 for (const f of sources) { const s = read(f);
   for (const m of s.matchAll(/read\.html\?chapter=([A-Za-z0-9_-]+)/g)) { checked++; if (!ids.has(m[1])) problems.push(f + ': unknown chapter ' + m[1]); }

@@ -5,7 +5,7 @@
    Run:  node tests/import-e2e.js */
 const fs = require('fs'), os = require('os'), path = require('path'), cp = require('child_process'), crypto = require('crypto'), assert = require('assert');
 const root = path.resolve(__dirname, '..');
-const I = require(path.join(root, 'assets', 'import-core.js'));
+const I = require(path.join(root, 'assets', 'js', 'import-core.js'));
 
 function findPython() {
   const tries = process.env.PYTHON ? [process.env.PYTHON] : ['python', 'python3', 'py'];
@@ -30,11 +30,11 @@ const abs = p => path.join(site, p);
 const rd = p => fs.readFileSync(abs(p), 'utf8');
 const exists = p => fs.existsSync(abs(p));
 const sh = (cmd, args) => cp.spawnSync(cmd, args, { cwd: site, encoding: 'utf8' });
-function build() { const r = sh(python, ['build_site_data.py']); assert.strictEqual(r.status, 0, 'build failed:\n' + r.stdout + r.stderr); return r.stdout; }
+function build() { const r = sh(python, ['scripts/build_site_data.py']); assert.strictEqual(r.status, 0, 'build failed:\n' + r.stdout + r.stderr); return r.stdout; }
 function links() { const r = sh('node', ['tests/check-links.js']); assert.strictEqual(r.status, 0, 'check-links failed:\n' + r.stdout + r.stderr); return r.stdout; }
 function listChapters() { return fs.readdirSync(abs('chapters')).map(f => 'chapters/' + f); }
 function state() {
-  const books = JSON.parse(rd('books.json')), files = { 'assets/audio-links.js': rd('assets/audio-links.js'), 'resources/04_glossary.md': rd('resources/04_glossary.md'), 'assets/resource-data.js': rd('assets/resource-data.js') };
+  const books = JSON.parse(rd('books.json')), files = { 'assets/data/audio-links.js': rd('assets/data/audio-links.js'), 'resources/04_glossary.md': rd('resources/04_glossary.md'), 'assets/data/resource-data.js': rd('assets/data/resource-data.js') };
   books.forEach(b => b.managed && b.chapters.forEach(c => { if (c.kind !== 'full-book' && exists(c.file)) files[c.file] = rd(c.file); }));
   return { books, files, paths: listChapters() };
 }
@@ -67,8 +67,8 @@ step('create a topic and import a file: build and link check pass', () => {
   assert.strictEqual(ch.filter(c => c.kind !== 'full-book').length, 4);
   ch.forEach(c => { assert(exists(c.file), c.file); assert(exists(c.contentFile), c.contentFile); });
   assert(/book-4-full-book|book-\d+-full-book/.test(rd(ch[0].contentFile)), 'complete book content generated');
-  assert(rd('assets/audio-links.js').includes('"' + ch[2].id + '"') || rd('assets/audio-links.js').includes('book-' + topicId + '-ch-02'), 'audio link written');
-  assert(/E2E topic/.test(rd('assets/library-data.js')), 'topic is in the site data');
+  assert(rd('assets/data/audio-links.js').includes('"' + ch[2].id + '"') || rd('assets/data/audio-links.js').includes('book-' + topicId + '-ch-02'), 'audio link written');
+  assert(/E2E topic/.test(rd('assets/data/library-data.js')), 'topic is in the site data');
 });
 
 step('the complete book is composed from the sections, with an anchor per section and no repeated title', () => {
@@ -103,8 +103,8 @@ step('headings with <tags> or a leading "(" keep every word through the real bui
   commit(plan); build(); links();
   const ch = JSON.parse(rd('books.json')).find(b => b.id === topicId).chapters.filter(c => c.sourceFile === 'tags.md');
   assert.deepStrictEqual(ch.map(c => c.title), ['Using <div> tags', '(Optional) Setup']);
-  assert(rd('assets/library-data.js').includes('Using <div> tags'), 'the title with its <div> is in the site data (the pages escape titles when showing them)');
-  assert(rd('assets/search-index.js').includes('Using <div> tags'), 'and in the search index');
+  assert(rd('assets/data/library-data.js').includes('Using <div> tags'), 'the title with its <div> is in the site data (the pages escape titles when showing them)');
+  assert(rd('assets/data/search-index.js').includes('Using <div> tags'), 'and in the search index');
   assert(!/<div>\s*tags/.test(rd(ch[0].contentFile)), 'the built chapter does not contain it as a real tag');
 });
 

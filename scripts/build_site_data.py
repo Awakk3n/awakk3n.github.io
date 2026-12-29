@@ -5,7 +5,7 @@ Sources of truth:
 - books.json + chapters/*.md for the three books
 - resources/*.md for Book 3's reading guide, glossary, framework registry and interview bank
 
-Run with: python build_site_data.py
+Run with: python scripts/build_site_data.py
 """
 from __future__ import annotations
 
@@ -16,9 +16,9 @@ from html.parser import HTMLParser
 from pathlib import Path
 from markdown_it import MarkdownIt
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 BOOKS_PATH = ROOT / "books.json"
-ASSETS = ROOT / "assets"
+ASSETS = ROOT / "assets" / "data"
 CHAPTERS = ROOT / "chapters"
 RESOURCES_DIR = ROOT / "resources"
 

@@ -45,7 +45,7 @@ jobs:
         run: python -m pip install markdown-it-py==4.3.0
 
       - name: Build site data from the Markdown sources
-        run: python build_site_data.py
+        run: python scripts/build_site_data.py
 
       - name: Link check
         run: node tests/check-links.js

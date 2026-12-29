@@ -1,5 +1,5 @@
 /* Home page top panel + computed counts, with the real library and with extra topics.
-   The extra topics are injected into assets/library-data.js in the browser only (nothing on disk changes).
+   The extra topics are injected into assets/data/library-data.js in the browser only (nothing on disk changes).
    Run:  node home-panel.js http://localhost:8080   (exits 1 on any failure) */
 const { launch, context } = require('./lib');
 const base = process.argv[2] || 'http://localhost:8080';
@@ -14,8 +14,8 @@ function fakeTopic(id) {
 
 (async () => {
   // however many real topics the site has now, the test adds 0, 1 and 2 extra ones in the browser
-  // the books the page itself shows: assets/library-data.js (books.json may hold topics that are only built on deploy)
-  const lib = new Function('window', (await (await fetch(base + '/assets/library-data.js')).text()) + '; return window.FIELD_BOOKS;')({});
+  // the books the page itself shows: assets/data/library-data.js (books.json may hold topics that are only built on deploy)
+  const lib = new Function('window', (await (await fetch(base + '/assets/data/library-data.js')).text()) + '; return window.FIELD_BOOKS;')({});
   const visible = lib.filter(b => b.chapters.some(c => c.kind !== 'full-book'));
   const BASE_TOPICS = visible.length, BASE_CHAPTERS = visible.reduce((n, b) => n + b.chapters.filter(c => c.kind !== 'full-book').length, 0);
   FIRST_FAKE_ID = lib.reduce((m, b) => Math.max(m, b.id), 0) + 1;
@@ -28,7 +28,7 @@ function fakeTopic(id) {
     for (const width of [1440, 1100]) {
       const ctx = await context(browser, { width, height: 900 }); const page = await ctx.newPage();
       const errors = []; page.on('pageerror', e => errors.push(e.message)); page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
-      if (extra) await page.route('**/assets/library-data.js', async route => {
+      if (extra) await page.route('**/assets/data/library-data.js', async route => {
         const res = await route.fetch(); const add = [0, 1].slice(0, extra).map(i => fakeTopic(FIRST_FAKE_ID + i));
         await route.fulfill({ response: res, body: (await res.text()) + '\nwindow.FIELD_BOOKS.push.apply(window.FIELD_BOOKS,' + JSON.stringify(add) + ');' });
       });

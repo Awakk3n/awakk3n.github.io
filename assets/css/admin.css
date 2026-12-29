@@ -1,4 +1,4 @@
-/* THE PRODUCT FIELD — admin page. The page uses the site's own header, hero, sections, cards and buttons (assets/site.css).
+/* THE PRODUCT FIELD — admin page. The page uses the site's own header, hero, sections, cards and buttons (assets/css/site.css).
    This file only adds what the other pages do not have: text fields, tables, status boxes and the preview window. It uses the site's tokens. */
 .admin-session { display: flex; align-items: center; gap: var(--s4); flex-wrap: wrap; margin-top: var(--s5); color: var(--muted); }
 .admin-session[hidden] { display: none; }
@@ -167,3 +167,8 @@ html.admin-veil, html.admin-veil body { background: transparent; }
 /* in the layer the page behind is already dimmed, so the pop-up adds nothing on top */
 .admin-veil .admin-dialog::backdrop { background: transparent; }
 .admin-dialog { overscroll-behavior: contain; }
+
+/* phones zoom the page when the cursor enters a box whose text is under 16px, so every box you type in is 16px on a touch screen */
+@media (pointer: coarse) {
+  .admin input:not([type=checkbox]), .admin textarea { font-size: 16px !important; }
+}
