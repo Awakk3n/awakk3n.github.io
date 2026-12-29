@@ -14,7 +14,12 @@
   var app = document.getElementById('app'), live = document.getElementById('live');
   var LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
   var EMBED = window.parent !== window && /^#embed$/.test(location.hash);   // opened as a layer over another page
-  function tell(message) { window.parent.postMessage({ fieldAdmin: message }, location.origin); }
+  function tell(message, veil) { window.parent.postMessage({ fieldAdmin: message, veil: !!veil }, location.origin); }
+  function veiled() { return document.documentElement.classList.contains('admin-veil'); }
+  // under the pop-up the page behind must not scroll (the pop-up itself still can)
+  ['wheel', 'touchmove'].forEach(function (type) {
+    window.addEventListener(type, function (e) { if (EMBED && veiled() && !(e.target.closest && e.target.closest('dialog') && e.target.closest('dialog').scrollHeight > e.target.closest('dialog').clientHeight)) e.preventDefault(); }, { passive: false });
+  });
   var POLL_MS = LOCAL && Number(new URLSearchParams(location.search).get('poll')) > 0 ? Number(new URLSearchParams(location.search).get('poll')) : 5000;
   var API = 'https://api.github.com';
 
@@ -270,18 +275,23 @@
 
   /* ---- while the sign-in pop-up is open, the page you came from shows behind it (a same-site frame that cannot be clicked or focused) */
   var PUBLIC_PAGE = /^(index|book|read|resource|search|study|privacy|404)\.html([?#].*)?$/;
+  var origin = null;        // worked out once: what the page before this one handed over, this tab's history entry, or the referrer
   function cameFrom() {
-    var m = /^#from=([^&]*)&y=(\d+)$/.exec(location.hash), page = '', y = 0;
+    if (origin) return origin;
+    var m = /^field-from:([^|]*)\|(\d+)$/.exec(window.name), state = window.history.state, page = '', y = 0;
     try {
-      if (m) { page = decodeURIComponent(m[1]); y = Number(m[2]); }
+      if (m) { window.name = ''; page = decodeURIComponent(m[1]); y = Number(m[2]); }
+      else if (state && state.fieldAdmin) { page = String(state.from); y = Number(state.y) || 0; }
       else if (document.referrer && new URL(document.referrer).origin === location.origin) { var u = new URL(document.referrer); page = (u.pathname.split('/').pop() || 'index.html') + u.search; }
     } catch (e) { page = ''; }
-    return PUBLIC_PAGE.test(page) ? { page: page, y: y } : { page: 'index.html', y: 0 };
+    origin = PUBLIC_PAGE.test(page) ? { page: page, y: y } : { page: 'index.html', y: 0 };
+    return origin;
   }
   function syncBackdrop() {
     if (EMBED) {                                   // opened as a layer: the real page is behind, so only the pop-up is drawn until sign-in
       document.documentElement.classList.toggle('admin-veil', S.stage === 'login');
-      tell('ready'); return;
+      if (window.FieldParticles) window.FieldParticles[veiled() ? 'pause' : 'resume']();     // nothing to animate while only the pop-up is drawn
+      tell('ready', veiled()); return;
     }
     var frame = document.getElementById('backdrop');
     document.body.classList.toggle('has-backdrop', S.stage === 'login');

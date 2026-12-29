@@ -58,7 +58,7 @@ check(pages.every(f => (read(f).match(/href="admin\.html"/g) || []).length === 2
 check(pages.every(f => !/admin/i.test(read(f).replace(/<meta[^>]*>/gi, '').split('href="admin.html"').join('').replace(/aria-label="[^"]*"/g, '').replace(/>Admin</g, '><'))), 'nothing else on a public page mentions the admin page');
 const assets = fs.readdirSync(path.join(root, 'assets')).filter(f => /\.js$/.test(f) && !/^admin\.js$/.test(f));
 // app.js is allowed only the lines that open the admin page as a layer (or note which page the Admin link was clicked on)
-const noted = t => ['a[href="admin.html"]', "link.setAttribute('href', 'admin.html')", "adminFrame.src = 'admin.html#embed'", "window.location.href = 'admin.html'"].reduce((s, x) => s.split(x).join(''), t);
+const noted = t => ['a[href="admin.html"]', "link.setAttribute('href', 'admin.html')", "adminFrame.src = 'admin.html#embed'", "window.location.href = 'admin.html'", "'', 'admin.html')"].reduce((s, x) => s.split(x).join(''), t);
 check(assets.every(f => !/admin\.(html|js)|fake-github/.test(noted(read('assets/' + f)))), 'no other script refers to admin.html (apart from app.js noting the clicked page), admin.js or the practice fake');
 const data = ['books.json', 'build_site_data.py'].filter(f => fs.existsSync(path.join(root, f)));
 check(data.every(f => !/admin\.html/.test(read(f))), 'the catalogue and the builder do not list admin.html as a page (no search index entry, no menu entry)');
