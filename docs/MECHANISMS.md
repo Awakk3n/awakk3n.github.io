@@ -29,5 +29,8 @@ YouTube is not contacted until the reader presses Play. The official player then
 ## Analytics
 `assets/js/analytics.js` loads Google Analytics 4 (`G-BZJ4KCRK45`) on every public page of `awakk3n.github.io`, with no consent banner. It does nothing on localhost, inside a frame, or on `admin.html` (which does not include it). Open any page with `?analytics=off` to leave your own browser out, and `?analytics=on` to count it again; the choice is stored as `field-analytics-off`. What is collected is described on the privacy page.
 
+## Search Console
+`index.html` carries the `google-site-verification` tag; removing it un-verifies the site. `scripts/package-site.js` writes `sitemap.xml` into the deployed site from the catalogue (chapters, volume pages, references; complete books are left out as duplicates). `robots.txt` points crawlers to it.
+
 ## Particle field
 `particles.js` draws one canvas behind every page, plus the pointer glow. It starts after the page has loaded, lowers its detail on slow devices, and keeps each particle in place across resizes and theme changes.

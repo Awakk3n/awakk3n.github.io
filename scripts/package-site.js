@@ -34,7 +34,18 @@ for (const page of fs.readdirSync(out).filter(f => f.endsWith('.html'))) {
   }
 }
 
-// 4. size
+// 4. the sitemap for search engines (submitted in Search Console), made from the catalogue so a newly published topic appears by itself
+const sandbox = { window: {} };
+require('vm').runInNewContext(read('assets/data/resource-data.js'), sandbox);
+const sitemap = ['', 'study.html',
+  ...books.map(b => 'book.html?b=' + b.id),
+  ...books.flatMap(b => (b.chapters || []).filter(c => c.kind !== 'full-book').map(c => c.readUrl)),     // a complete book repeats its chapters, so it is left out
+  ...sandbox.window.FIELD_RESOURCES.map(r => 'resource.html?resource=' + r.id)];
+const xml = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+fs.writeFileSync(path.join(out, 'sitemap.xml'), '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+  + sitemap.map(u => '  <url><loc>' + xml('https://awakk3n.github.io/' + u) + '</loc></url>\n').join('') + '</urlset>\n');
+
+// 5. size
 let bytes = 0, files = 0;
 (function walk(d) { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else { bytes += fs.statSync(p).size; files++; } } })(out);
 if (bytes > MAX_BYTES) problems.push('site is ' + Math.round(bytes / 1048576) + ' MB; Pages allows 1 GB (limit used here: 900 MB)');
