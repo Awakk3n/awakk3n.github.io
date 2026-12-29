@@ -440,3 +440,15 @@
     window.scrollTo({ top: 0, left: 0, behavior: reduce ? 'auto' : 'smooth' });
   });
 })();
+
+/* Jumping to a section (the reader's outline, the glossary's letters, any "#…" link) replaces the history entry instead of adding
+   one, so Back, ours or the browser's, leaves the page rather than stepping back through the sections visited. */
+(function () {
+  'use strict';
+  document.addEventListener('click', function (event) {
+    var link = event.target.closest && event.target.closest('a[href^="#"]');
+    if (!link || link.target === '_blank' || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    window.location.replace(link.getAttribute('href'));
+  });
+})();

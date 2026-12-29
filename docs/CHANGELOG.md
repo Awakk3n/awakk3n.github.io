@@ -3,6 +3,7 @@
 ## 2026-12-29 — Reader fixes
 - In light mode the chapter's "On this page" list no longer sits on a white panel on wide screens.
 - Between 801 and 1150 px wide, the chapter title and progress block scrolls away instead of covering the text.
+- **Back** leaves the page. Jumping between sections no longer adds history entries, so neither Back button steps through them first.
 
 ## 2026-12-29 — Google Analytics 4
 - Public pages on the live site load Google Analytics 4, with no consent banner. The Admin page does not, and neither does the page framed behind its sign-in pop-up.
