@@ -7,7 +7,7 @@
    - Uploaded text is untrusted: it is only ever shown with textContent, never as HTML.
    - Publishing never forces. If the branch moved, or GitHub refuses, it stops and says so.
    - Repository files are read from the commit being built on (git API), not from the live website.
-   All the import rules (splitting, matching, ids, checks) live in assets/import-core.js. */
+   All the import rules (splitting, matching, ids, checks) live in assets/js/import-core.js. */
 (function () {
   'use strict';
   var I = window.FieldImport;
@@ -124,7 +124,7 @@
       tree.tree.forEach(function (e) { if (e.type === 'blob') { snap.paths.push(e.path); shaOf[e.path] = e.sha; } });
       if (!shaOf['books.json']) throw new Error('This repository has no books.json. Is it the right repository?');
       function get(p) { if (shaOf[p] == null) return Promise.resolve(); return api('GET', base + '/blobs/' + shaOf[p], null, true).then(function (t) { snap.files[p] = t; }); }
-      return Promise.all(['books.json', 'assets/audio-links.js', 'resources/04_glossary.md', 'assets/resource-data.js', I.RETIRED_PATH].map(get)).then(function () {
+      return Promise.all(['books.json', 'assets/data/audio-links.js', 'resources/04_glossary.md', 'assets/data/resource-data.js', I.RETIRED_PATH].map(get)).then(function () {
         snap.books = JSON.parse(snap.files['books.json']);
         var sections = [];
         snap.books.forEach(function (b) { if (b.managed) b.chapters.forEach(function (c) { if (c.kind !== 'full-book') sections.push(c.file); }); });
@@ -168,7 +168,7 @@
     S.error = ''; S.stage = 'loading'; render(); say('Starting practice mode…');
     loadScript('tests/fake-github.js').then(function () {
       function text(p) { return fetch(p, { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('Could not read ' + p + ' from this server.'); return r.text(); }).then(function (t) { return t.replace(/\r\n/g, '\n'); }); }
-      var files = {}, names = ['books.json', 'assets/audio-links.js', 'resources/04_glossary.md', 'assets/resource-data.js'];
+      var files = {}, names = ['books.json', 'assets/data/audio-links.js', 'resources/04_glossary.md', 'assets/data/resource-data.js'];
       return Promise.all(names.map(function (p) { return text(p).then(function (t) { files[p] = t; }); })).then(function () {
         var books = JSON.parse(files['books.json']), todo = [];
         books.forEach(function (b) { b.chapters.forEach(function (c) {
@@ -358,7 +358,7 @@
       LOCAL ? h('div', { class: 'a-dialog-foot' }, h('button', { class: 'a-linkbtn', type: 'button', id: 'practice', text: 'Practice mode (no GitHub)', onclick: startPractice })) : null);
     dlg.addEventListener('cancel', function (e) { e.preventDefault(); goBack(); });          // Esc does what Back does
     app.replaceChildren(dlg); dlg.showModal();
-    (repo.value ? tok : repo).focus();
+    if (!matchMedia('(pointer: coarse)').matches) (repo.value ? tok : repo).focus();   // on a phone, opening the pop-up must not raise the keyboard
   }
 
   function renderMain() {
@@ -561,7 +561,7 @@
 
   var BADGES = { added: 'NEW', replaced: 'UPDATED', unchanged: 'SAME', excluded: 'LEFT OUT' };
   function updateBadges() {
-    var plan = S.plan, audioNow = S.snap ? I.readAudio(S.snap.files['assets/audio-links.js'] || '') : {};
+    var plan = S.plan, audioNow = S.snap ? I.readAudio(S.snap.files['assets/data/audio-links.js'] || '') : {};
     rowRefs.forEach(function (r) {
       var idx = S.uploads.indexOf(r.u), ps = plan && plan.sources && plan.sources[idx], st = ps && ps.drafts[r.key];
       r.badge.textContent = st ? BADGES[st.status] : '—'; r.badge.className = 'admin-badge ' + (st ? st.status : '');
@@ -630,7 +630,7 @@
     var topic = topicObj();
     if (isNew() || !topic) { box.hidden = true; return; }
     box.hidden = false;
-    var regular = regularOf(topic), byId = {}, now = I.readAudio(S.snap.files['assets/audio-links.js'] || '');
+    var regular = regularOf(topic), byId = {}, now = I.readAudio(S.snap.files['assets/data/audio-links.js'] || '');
     regular.forEach(function (c) { byId[c.id] = c; });
     box.append(secHead('panel-sections', kick(nos().sections, 'SECTIONS'), 'Sections on the site'));
     if (!regular.length) { box.append(h('p', { class: 'admin-muted', text: 'No sections yet.' })); return; }

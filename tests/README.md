@@ -30,7 +30,7 @@ Split levels in the admin page: **Don't split** (the default for a new file: one
 
 The admin page also edits a topic's title, tagline and description, deletes a topic or a single section, removes a YouTube link, and can undo the latest admin publish (a new commit on top; topic and section numbers are never handed out again: deleted topic numbers are listed in `retired-topics.json`).
 
-The admin page also renames and reorders published sections (both are kept when the file is uploaded again; "Use the file's order" follows the file instead), shows an **approximate** preview of any chapter in the reading style (`assets/preview.js`, our own small renderer: it makes elements and text only, links are inert, images are never loaded), and keeps a deleted file-last-section deleted when the file is uploaded again (tick Include to bring it back).
+The admin page also renames and reorders published sections (both are kept when the file is uploaded again; "Use the file's order" follows the file instead), shows an **approximate** preview of any chapter in the reading style (`assets/js/preview.js`, our own small renderer: it makes elements and text only, links are inert, images are never loaded), and keeps a deleted file-last-section deleted when the file is uploaded again (tick Include to bring it back).
 
 Trying the admin page yourself: run `npm run serve` and open http://localhost:8080/admin.html, then press **Start practice mode**. It uses `fake-github.js`, a pretend GitHub inside the page: no token, no network, your repository is never touched (reload to reset; the banner lets you rehearse a failing build, or someone else pushing first). Practice mode appears only on localhost and `tests/` is left out of the deployed site.
 

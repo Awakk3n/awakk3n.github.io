@@ -406,7 +406,7 @@
     script.src = resource.contentFile;
     script.async = true;
     script.onload = renderResource;
-    script.onerror = function () { fail('The resource cache is missing. Run python build_site_data.py and include the generated content file.'); };
+    script.onerror = function () { fail('The resource cache is missing. Run python scripts/build_site_data.py and include the generated content file.'); };
     document.head.appendChild(script);
   }
 })();

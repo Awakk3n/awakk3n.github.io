@@ -210,7 +210,7 @@
       var first = !adminFrame.classList.contains('is-ready'); adminFrame.classList.add('is-ready'); if (!first) return;
       adminFrame.focus();
       var box = adminFrame.contentDocument.querySelector('#signin #repo');       // put the cursor in the first empty box of the pop-up
-      if (box) (box.value ? adminFrame.contentDocument.getElementById('token') : box).focus();
+      if (box && !window.matchMedia('(pointer: coarse)').matches) (box.value ? adminFrame.contentDocument.getElementById('token') : box).focus();
     }
     if (event.data.fieldAdmin === 'close') window.history.back();
   });

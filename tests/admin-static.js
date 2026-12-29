@@ -8,7 +8,7 @@ const read = p => fs.readFileSync(path.join(root, p), 'utf8');
 let passed = 0; const failed = [];
 function check(ok, msg) { console.log((ok ? 'PASS ' : 'FAIL ') + msg); if (ok) passed++; else failed.push(msg); }
 
-const html = read('admin.html'), js = read('assets/admin.js'), css = read('assets/admin.css');
+const html = read('admin.html'), js = read('assets/js/admin.js'), css = read('assets/css/admin.css');
 const strip = s => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');          // comments may talk about what the code avoids
 const code = strip(js);
 
@@ -56,11 +56,11 @@ check(pages.length >= 8 && pages.every(f => HEADER.test(read(f))), 'every public
 check(pages.every(f => { const t = read(f); const i = t.indexOf('<footer class="site-footer">'); return i > 0 && t.indexOf(FOOTER, i) > i; }), 'every public page has a small "Admin" link in its footer');
 check(pages.every(f => (read(f).match(/href="admin\.html"/g) || []).length === 2), 'and those are the only two links to the admin page on each public page');
 check(pages.every(f => !/admin/i.test(read(f).replace(/<meta[^>]*>/gi, '').split('href="admin.html"').join('').replace(/aria-label="[^"]*"/g, '').replace(/>Admin</g, '><'))), 'nothing else on a public page mentions the admin page');
-const assets = fs.readdirSync(path.join(root, 'assets')).filter(f => /\.js$/.test(f) && !/^admin\.js$/.test(f));
+const assets = ['js', 'data'].flatMap(d => fs.readdirSync(path.join(root, 'assets', d)).map(f => d + '/' + f)).filter(f => /\.js$/.test(f) && f !== 'js/admin.js');
 // app.js is allowed only the lines that open the admin page as a layer (or note which page the Admin link was clicked on)
 const noted = t => ['a[href="admin.html"]', "link.setAttribute('href', 'admin.html')", "adminFrame.src = 'admin.html#embed'", "window.location.href = 'admin.html'", "'', 'admin.html')"].reduce((s, x) => s.split(x).join(''), t);
 check(assets.every(f => !/admin\.(html|js)|fake-github/.test(noted(read('assets/' + f)))), 'no other script refers to admin.html (apart from app.js noting the clicked page), admin.js or the practice fake');
-const data = ['books.json', 'build_site_data.py'].filter(f => fs.existsSync(path.join(root, f)));
+const data = ['books.json', 'scripts/build_site_data.py'].filter(f => fs.existsSync(path.join(root, f)));
 check(data.every(f => !/admin\.html/.test(read(f))), 'the catalogue and the builder do not list admin.html as a page (no search index entry, no menu entry)');
 
 // ---- the practice fake stays out of the deployed site
@@ -82,10 +82,10 @@ check(/type: 'password'[^}]*autocomplete: 'current-password'/.test(code) && /nam
 check(!/PasswordCredential|navigator\.credentials/.test(code), 'the page never hands the token to anything itself (no Credential Management calls): only the browser\'s own password manager may keep it');
 check(/h\('dialog', \{ class: 'admin-dialog', id: 'signin'/.test(code) && /showModal\(\)/.test(code) && /addEventListener\('cancel',[^;]*;\s*goBack\(\)/.test(code) && /id: 'signin-close'[^)]*onclick: goBack/.test(code), 'sign-in is a modal pop-up; its close button and the Esc key both do what Back does');
 check(!/target = '_blank'/.test(code.replace(/h\('a', \{ href: url[^}]*\}/, '')) && /a\.target = '_top'/.test(code), 'links to other pages stay in this tab (from the layer they move the whole window)');
-check(/window\.YT \|\| document\.querySelector\('script\[src\*="youtube\.com"\]'\)/.test(read('assets/app.js')), 'the layer is not used on a page where YouTube\'s script is running');
+check(/window\.YT \|\| document\.querySelector\('script\[src\*="youtube\.com"\]'\)/.test(read('assets/js/app.js')), 'the layer is not used on a page where YouTube\'s script is running');
 const scripts = []; html.replace(/<script\s+src="([^"]+)"/g, (m, u) => { scripts.push(u); });
-check(scripts.join() === 'assets/theme-init.js,assets/particles.js,assets/library-data.js,assets/app.js,assets/import-core.js,assets/preview.js,assets/admin.js', 'the page loads only these scripts, all from this site: ' + scripts.join(', '));
-const stripped = strip(read('assets/preview.js'));
+check(scripts.join() === 'assets/js/theme-init.js,assets/js/particles.js,assets/data/library-data.js,assets/js/app.js,assets/js/import-core.js,assets/js/preview.js,assets/js/admin.js', 'the page loads only these scripts, all from this site: ' + scripts.join(', '));
+const stripped = strip(read('assets/js/preview.js'));
 check(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\s*\(|new Function|DOMParser|createContextualFragment|srcdoc|javascript:/.test(stripped), 'preview.js never builds HTML or runs text: it only creates elements and text nodes');
 check(!/\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon|localStorage|sessionStorage|indexedDB|document\.cookie|\.src\s*=|setAttribute\(\s*['"](?:href|src|srcdoc|style|on)/i.test(stripped), 'preview.js never touches the network or storage and never sets an href, src, style or handler');
 check(!/setAttribute\(\s*['"]style|\.cssText|\bstyle\s*=\s*['"]/.test(code) && !/ style="/.test(html), 'admin.html and admin.js set no inline style attributes (the policy would refuse them)');

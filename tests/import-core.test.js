@@ -1,14 +1,14 @@
-/* Tests for assets/import-core.js (no browser, no dependencies).
+/* Tests for assets/js/import-core.js (no browser, no dependencies).
    Run:  node tests/import-core.test.js      (from the repository root or from tests/; exits 1 on any failure) */
 const fs = require('fs'), path = require('path'), assert = require('assert');
 const root = path.resolve(__dirname, '..');
-const I = require(path.join(root, 'assets', 'import-core.js'));
+const I = require(path.join(root, 'assets', 'js', 'import-core.js'));
 const read = f => fs.readFileSync(path.join(root, f), 'utf8');
 
 const allBooks = JSON.parse(read('books.json'));
 const realBooks = allBooks.filter(b => !b.managed);        // the original books only: tests never depend on topics added later
-const RESOURCES = read('assets/resource-data.js');
-const AUDIO = read('assets/audio-links.js'), GLOSSARY = read('resources/04_glossary.md');
+const RESOURCES = read('assets/data/resource-data.js');
+const AUDIO = read('assets/data/audio-links.js'), GLOSSARY = read('resources/04_glossary.md');
 const gloss = I.glossarySlugs(GLOSSARY);
 
 let passed = 0; const failed = [];
@@ -16,7 +16,7 @@ function test(name, fn) { try { fn(); passed++; console.log('PASS ' + name); } c
 
 /* ---------- helpers ---------- */
 function newTopic(books, title) { const r = I.createTopic(books || realBooks, { title: title || 'Test topic', tagline: 'A tagline', description: 'A description' }); assert(r.ok, 'topic created'); return r; }
-function stateFor(books, files) { return { books, files: Object.assign({ 'assets/audio-links.js': AUDIO, 'resources/04_glossary.md': GLOSSARY, 'assets/resource-data.js': RESOURCES }, files || {}) }; }
+function stateFor(books, files) { return { books, files: Object.assign({ 'assets/data/audio-links.js': AUDIO, 'resources/04_glossary.md': GLOSSARY, 'assets/data/resource-data.js': RESOURCES }, files || {}) }; }
 function drafts(md, level, name) { return I.splitMarkdown(md, { level: level || 1, fileName: name || 'notes.md', glossary: gloss }); }
 function src(res, name, extra) { return Object.assign({ name: name || 'notes.md', level: res.level, drafts: res.sections, unpublished: res.unpublished, warnings: res.warnings }, extra || {}); }
 // run an import and return the next state (books + files), like a commit would
@@ -340,7 +340,7 @@ test('the input state is never changed by planning', () => {
 
 test('an import never touches the three original books: no operation names their files, and their entries are identical', () => {
   const t = newTopic(), { plan, state } = run(stateFor(t.books), { topicId: 4, sources: [src(drafts(DOC, 2))] });
-  plan.ops.forEach(o => assert(o.path === 'books.json' || /^chapters\/b4-/.test(o.path) || o.path === 'assets/audio-links.js', 'unexpected path ' + o.path));
+  plan.ops.forEach(o => assert(o.path === 'books.json' || /^chapters\/b4-/.test(o.path) || o.path === 'assets/data/audio-links.js', 'unexpected path ' + o.path));
   [1, 2, 3].forEach(id => assert.strictEqual(JSON.stringify(state.books.find(b => b.id === id)), JSON.stringify(realBooks.find(b => b.id === id))));
 });
 
@@ -348,25 +348,25 @@ test('an import never touches the three original books: no operation names their
 test('audio: a filled box adds, a different link replaces, an empty box changes nothing', () => {
   const t = newTopic(), r = drafts('# A\n\na\n\n# B\n\nb\n', 1);
   const first = run(stateFor(t.books), { topicId: 4, sources: [src(r, 'notes.md', { audio: { s1: 'https://youtu.be/abcDEF12345', s2: '   ' } })] });
-  const map1 = I.readAudio(first.state.files['assets/audio-links.js']);
+  const map1 = I.readAudio(first.state.files['assets/data/audio-links.js']);
   assert.strictEqual(map1['book-4-ch-01'], 'https://youtu.be/abcDEF12345');
   assert.strictEqual(map1['book-4-ch-02'], undefined);
   assert.deepStrictEqual(first.plan.report.audio.added.map(a => a.id), ['book-4-ch-01']);
   // same upload, empty box: keeps the link
   const keep = run(first.state, { topicId: 4, sources: [src(drafts('# A\n\na\n\n# B\n\nb\n', 1), 'notes.md', { audio: { s1: '' } })] });
-  assert.strictEqual(I.readAudio(keep.state.files['assets/audio-links.js'])['book-4-ch-01'], 'https://youtu.be/abcDEF12345');
-  assert(!keep.plan.ops.some(o => o.path === 'assets/audio-links.js'));
+  assert.strictEqual(I.readAudio(keep.state.files['assets/data/audio-links.js'])['book-4-ch-01'], 'https://youtu.be/abcDEF12345');
+  assert(!keep.plan.ops.some(o => o.path === 'assets/data/audio-links.js'));
   // new link replaces
   const rep = run(first.state, { topicId: 4, audio: { 'book-4-ch-01': 'https://www.youtube.com/watch?v=ZZZZZZZZZZZ' } });
-  assert.strictEqual(I.readAudio(rep.state.files['assets/audio-links.js'])['book-4-ch-01'], 'https://www.youtube.com/watch?v=ZZZZZZZZZZZ');
+  assert.strictEqual(I.readAudio(rep.state.files['assets/data/audio-links.js'])['book-4-ch-01'], 'https://www.youtube.com/watch?v=ZZZZZZZZZZZ');
   assert.deepStrictEqual(rep.plan.report.audio.replaced.map(a => a.id), ['book-4-ch-01']);
 });
 
 test('audio: the file\'s comments and the other books\' links are untouched, and Windows line endings are kept', () => {
   const t = newTopic(), r = drafts('# A\n\na\n', 1);
   const crlf = AUDIO.replace(/\r?\n/g, '\r\n');
-  const { state } = run(stateFor(t.books, { 'assets/audio-links.js': crlf }), { topicId: 4, sources: [src(r, 'notes.md', { audio: { s1: 'https://youtu.be/abcDEF12345' } })] });
-  const out = state.files['assets/audio-links.js'];
+  const { state } = run(stateFor(t.books, { 'assets/data/audio-links.js': crlf }), { topicId: 4, sources: [src(r, 'notes.md', { audio: { s1: 'https://youtu.be/abcDEF12345' } })] });
+  const out = state.files['assets/data/audio-links.js'];
   assert(/\r\n/.test(out) && !/[^\r]\n/.test(out), 'CRLF kept');
   const before = I.readAudio(crlf), after = I.readAudio(out);
   Object.keys(before).forEach(k => assert.strictEqual(after[k], before[k], k));
@@ -379,11 +379,11 @@ test('audio: invalid links are refused; removing a section removes its link; ign
   assert(!bad.ok && /not a YouTube link/.test(bad.blocked[0]));
   const first = run(stateFor(t.books), { topicId: 4, sources: [src(r, 'notes.md', { audio: { s2: 'https://youtu.be/abcDEF12345' } })] });
   const dropB = run(first.state, { topicId: 4, sources: [src(drafts('# A\n\na\n', 1))] });
-  assert.strictEqual(I.readAudio(dropB.state.files['assets/audio-links.js'])['book-4-ch-02'], undefined);
+  assert.strictEqual(I.readAudio(dropB.state.files['assets/data/audio-links.js'])['book-4-ch-02'], undefined);
   assert.deepStrictEqual(dropB.plan.report.audio.removed.map(a => a.id), ['book-4-ch-02']);
   const ex = run(stateFor(t.books), { topicId: 4, sources: [Object.assign(src(r, 'notes.md', { audio: { s2: 'https://youtu.be/abcDEF12345' } }), { drafts: [r.sections[0], I.excludeDraft(r.sections[1])] })] });
   assert(codes(ex.plan.warnings).includes('audio-ignored'));
-  assert.strictEqual(I.readAudio(ex.state.files['assets/audio-links.js'])['book-4-ch-02'], undefined);
+  assert.strictEqual(I.readAudio(ex.state.files['assets/data/audio-links.js'])['book-4-ch-02'], undefined);
 });
 
 /* ================= publish checks block the import ================= */
@@ -429,7 +429,7 @@ test('removing a section that another section links to BLOCKS the import', () =>
 
 test('when existing sections\' text is not supplied, the plan says it could not check them', () => {
   const t = newTopic(), first = run(stateFor(t.books), { topicId: 4, sources: [src(drafts('# A\n\na\n', 1), 'a.md')] });
-  const noText = { books: first.state.books, files: { 'assets/audio-links.js': AUDIO, 'resources/04_glossary.md': GLOSSARY, 'assets/resource-data.js': RESOURCES } };
+  const noText = { books: first.state.books, files: { 'assets/data/audio-links.js': AUDIO, 'resources/04_glossary.md': GLOSSARY, 'assets/data/resource-data.js': RESOURCES } };
   const plan = I.planImport(noText, { topicId: 4, sources: [src(drafts('# B\n\nb\n', 1), 'b.md')] });
   assert(plan.ok && codes(plan.warnings).includes('unchecked-sections'));
 });
@@ -437,7 +437,7 @@ test('when existing sections\' text is not supplied, the plan says it could not 
 test('the split step already marks these as blocking, so the preview can show them', () => {
   const r = I.splitMarkdown('# A\n\n[[nope-nope]]\n', { level: 1, fileName: 'x.md', glossary: gloss });
   assert(r.warnings.some(w => w.code === 'unknown-term' && w.blocking));
-  const c = I.buildContext(realBooks, { 'assets/resource-data.js': RESOURCES, 'resources/04_glossary.md': GLOSSARY });
+  const c = I.buildContext(realBooks, { 'assets/data/resource-data.js': RESOURCES, 'resources/04_glossary.md': GLOSSARY });
   const r2 = I.splitMarkdown('# A\n\n[x](read.html?chapter=book-1-ch-99)\n', { level: 1, fileName: 'x.md', context: c });
   assert(r2.warnings.some(w => w.code === 'broken-chapter-link' && w.blocking));
 });
@@ -760,7 +760,7 @@ const idsOf = (books, id) => regularOf(books, id).map(c => c.id);
 
 test('delete a topic: lists every section, file and audio link; the original books are refused', () => {
   const s1 = topicWith(NOTES, 2), books = s1.state.books, ch = regularOf(books, 4);
-  const withAudio = Object.assign({}, s1.state, { files: Object.assign({}, s1.state.files, { 'assets/audio-links.js': I.updateAudioLinks(s1.state.files['assets/audio-links.js'], { set: { [ch[1].id]: 'https://youtu.be/abcdefghijk' } }) }) });
+  const withAudio = Object.assign({}, s1.state, { files: Object.assign({}, s1.state.files, { 'assets/data/audio-links.js': I.updateAudioLinks(s1.state.files['assets/data/audio-links.js'], { set: { [ch[1].id]: 'https://youtu.be/abcdefghijk' } }) }) });
   const p = I.planDeleteTopic(withPaths(withAudio), 4);
   assert(p.ok, p.blocked.join()); assert.strictEqual(p.kind, 'delete-topic');
   assert.deepStrictEqual(p.report.removed.map(r => r.title), ['Alpha', 'Beta', 'Gamma', 'Delta']);
@@ -771,7 +771,7 @@ test('delete a topic: lists every section, file and audio link; the original boo
   assert(p.fileCount >= 5);
   const after = JSON.parse(p.ops.find(o => o.path === 'books.json').content);
   assert.deepStrictEqual(after, realBooks, 'only the three original books are left, unchanged');
-  assert(!/book-4-ch-02/.test(p.ops.find(o => o.path === 'assets/audio-links.js').content), 'its audio link is gone');
+  assert(!/book-4-ch-02/.test(p.ops.find(o => o.path === 'assets/data/audio-links.js').content), 'its audio link is gone');
   [1, 2, 3].forEach(id => { const r = I.planDeleteTopic({ books: allBooks }, id); assert(!r.ok && r.ops.length === 0 && /original books/.test(r.blocked.join()), 'book ' + id); });
   assert(!I.planDeleteTopic(s1.state, 99).ok);
 });
@@ -802,7 +802,7 @@ test('delete a topic: blocked while another topic links into it', () => {
 
 test('delete one section: it goes without a re-upload, its id is not reused, and a re-upload keeps it deleted', () => {
   const s1 = topicWith(NOTES, 2), ch = regularOf(s1.state.books, 4), beta = ch.find(c => c.title === 'Beta');
-  const withAudio = Object.assign({}, s1.state, { files: Object.assign({}, s1.state.files, { 'assets/audio-links.js': I.updateAudioLinks(s1.state.files['assets/audio-links.js'], { set: { [beta.id]: 'https://youtu.be/abcdefghijk' } }) }) });
+  const withAudio = Object.assign({}, s1.state, { files: Object.assign({}, s1.state.files, { 'assets/data/audio-links.js': I.updateAudioLinks(s1.state.files['assets/data/audio-links.js'], { set: { [beta.id]: 'https://youtu.be/abcdefghijk' } }) }) });
   const p = I.planImport(withPaths(withAudio), { topicId: 4, deleteSections: [beta.id] });
   assert(p.ok, p.blocked.join()); assert.deepStrictEqual(p.report.removed.map(r => r.title), ['Beta']);
   assert(p.ops.some(o => o.delete && o.path === beta.file) && p.report.audio.removed.length === 1);
@@ -976,11 +976,11 @@ test('edit a topic\'s title, tagline and description: only books.json changes, i
 test('remove a YouTube link without deleting the section; an empty box still changes nothing', () => {
   const s1 = topicWith(NOTES, 2), ch = regularOf(s1.state.books, 4);
   const withAudio = run(s1.state, { topicId: 4, audio: { [ch[0].id]: 'https://youtu.be/abcdefghijk', [ch[1].id]: 'https://youtu.be/bbbbbbbbbbb' } });
-  assert(I.readAudio(withAudio.state.files['assets/audio-links.js'])[ch[0].id]);
+  assert(I.readAudio(withAudio.state.files['assets/data/audio-links.js'])[ch[0].id]);
   const p = run(withAudio.state, { topicId: 4, removeAudio: [ch[0].id] });
-  const left = I.readAudio(p.state.files['assets/audio-links.js']);
+  const left = I.readAudio(p.state.files['assets/data/audio-links.js']);
   assert(!left[ch[0].id] && left[ch[1].id], 'only that link is gone'); assert.strictEqual(regularOf(p.state.books, 4).length, 4, 'the section stays');
-  assert.deepStrictEqual(p.plan.report.audio.removed.map(a => a.id), [ch[0].id]); assert.deepStrictEqual(p.plan.ops.map(o => o.path).sort(), ['assets/audio-links.js', 'books.json']);
+  assert.deepStrictEqual(p.plan.report.audio.removed.map(a => a.id), [ch[0].id]); assert.deepStrictEqual(p.plan.ops.map(o => o.path).sort(), ['assets/data/audio-links.js', 'books.json']);
   assert(!p.plan.ops.some(o => /^chapters\//.test(o.path)), 'no section file is touched');
   const empty = run(withAudio.state, { topicId: 4, audio: { [ch[1].id]: '' } });
   assert.strictEqual(empty.plan.report.audio.removed.length + empty.plan.report.audio.added.length + empty.plan.report.audio.replaced.length, 0);

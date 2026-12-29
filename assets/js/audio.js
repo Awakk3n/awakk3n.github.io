@@ -39,7 +39,7 @@
   var STATE = { ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3 };
 
   var ERROR_MESSAGES = {
-    2: 'The video link looks invalid. Check the entry in assets/audio-links.js.',
+    2: 'The video link looks invalid. Check the entry in assets/data/audio-links.js.',
     5: 'YouTube’s player hit an internal error. Try again, or open the audio on YouTube.',
     100: 'This video is private, unavailable, or has been removed.',
     101: 'This video does not allow embedded playback. Open it on YouTube instead.',
@@ -121,7 +121,7 @@
     } catch (error) {
       panel.hidden = false;
       panel.classList.add('audio-panel-error');
-      panel.textContent = 'This chapter’s audio link is invalid. Check its entry in assets/audio-links.js.';
+      panel.textContent = 'This chapter’s audio link is invalid. Check its entry in assets/data/audio-links.js.';
       return;
     }
 

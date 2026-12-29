@@ -10,7 +10,7 @@ const TOKEN = 'github_pat_TESTTOKEN_do_not_leak_0123456789';
 
 const read = p => fs.readFileSync(path.join(root, p), 'utf8').replace(/\r\n/g, '\n');
 function liveFiles() {          // the real site's files, as a repository snapshot (original chapters are empty placeholders: the admin page never reads them)
-  const files = {}; ['assets/audio-links.js', 'resources/04_glossary.md', 'assets/resource-data.js'].forEach(p => { files[p] = read(p); });
+  const files = {}; ['assets/data/audio-links.js', 'resources/04_glossary.md', 'assets/data/resource-data.js'].forEach(p => { files[p] = read(p); });
   // only the three original books: topics added later on the real site must not change what these tests expect
   const originals = JSON.parse(read('books.json')).filter(b => !b.managed); files['books.json'] = JSON.stringify(originals, null, 2) + '\n';
   originals.forEach(b => b.chapters.forEach(c => { if (c.kind !== 'full-book') { files[c.file] = ''; if (c.contentFile) files[c.contentFile] = ''; } }));
@@ -151,7 +151,7 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
     check(gh.log.length > 3 && gh.log.slice(wrongTry).every(r => r.headers.authorization === 'Bearer ' + TOKEN), 'every request to GitHub after sign-in carried the token');
     check(s.requests.filter(r => !/^https:\/\/api\.github\.com\//.test(r.url)).every(r => r.url.startsWith(base) && !r.auth), 'the token went nowhere but api.github.com; every other request was to this site');
     check(s.requests.every(r => r.url.startsWith(base) || r.url.startsWith('https://api.github.com/')), 'the page contacted no other address');
-    check(!s.requests.some(r => !r.framed && /\/(books\.json|assets\/audio-links\.js|chapters\/|resources\/)/.test(r.url.replace(base, '/'))), 'repository files were read from GitHub at the commit, not from the live website');
+    check(!s.requests.some(r => !r.framed && /\/(books\.json|assets\/data\/audio-links\.js|chapters\/|resources\/)/.test(r.url.replace(base, '/'))), 'repository files were read from GitHub at the commit, not from the live website');
     check(gh.log.some(r => /\/git\/trees\//.test(r.path)) && gh.log.some(r => /\/git\/blobs\//.test(r.path)), 'it read the commit\'s tree and files through the git API');
     const opts = await page.locator('#topic option').evaluateAll(os => os.map(o => ({ v: o.value, d: o.disabled, t: o.textContent })));
     check(opts.filter(o => o.d).length === 3 && opts.filter(o => o.d).every(o => /original book/.test(o.t)), 'the three original books are listed but cannot be selected');
@@ -288,13 +288,13 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
 
   /* ============ managing what is already published: details, delete, remove link, undo ============ */
   {
-    const I = require(path.join(root, 'assets', 'import-core.js'));
+    const I = require(path.join(root, 'assets', 'js', 'import-core.js'));
     const seed = () => {                      // a repository that already holds one topic made with the admin page (number 4), with an audio link on Alpha
       const files = liveFiles(), books = JSON.parse(files['books.json']);
       const split = I.splitMarkdown(NOTES, { level: 2, fileName: 'notes.md' });
       const plan = I.planNewTopic({ books, files }, { title: 'Seeded topic', tagline: 'Seed tagline', description: 'Seed description' }, [{ name: 'notes.md', level: 2, drafts: split.sections, unpublished: split.unpublished, warnings: split.warnings }], {});
       const out = I.applyOps(files, plan.ops); const alpha = plan.books.find(b => b.id === 4).chapters.find(c => c.title === 'Alpha');
-      out['assets/audio-links.js'] = I.updateAudioLinks(out['assets/audio-links.js'], { set: { [alpha.id]: 'https://youtu.be/abcdefghijk' } });
+      out['assets/data/audio-links.js'] = I.updateAudioLinks(out['assets/data/audio-links.js'], { set: { [alpha.id]: 'https://youtu.be/abcdefghijk' } });
       return out;
     };
     const s = await newSession(browser, { files: seed() }), { page, gh } = s;
@@ -322,7 +322,7 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
     check(/audio link of "Alpha"/.test(await text(page, '#removal-list')), 'removing a link is listed in the box that needs a tick');
     check(await page.locator('#publish').isDisabled(), 'Publish is disabled until the removal is confirmed');
     await publishNow(page); await waitBuild(page, /deployed/);
-    check(!/book-4-ch-01/.test(gh.headFiles()['assets/audio-links.js']) && bookOf().chapters.some(c => c.title === 'Alpha'), 'the link is gone and the section is still there');
+    check(!/book-4-ch-01/.test(gh.headFiles()['assets/data/audio-links.js']) && bookOf().chapters.some(c => c.title === 'Alpha'), 'the link is gone and the section is still there');
     await page.click('#again'); await page.waitForSelector('#topic');
 
     /* ---- delete one section; it stays deleted on re-upload ---- */
@@ -436,7 +436,7 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
     await page.click('#delete-confirm'); await waitBuild(page, /deployed/);
     const head = gh.headFiles(), after = JSON.parse(head['books.json']);
     check(Object.keys(gh.commits).length === c0 + 1 && after.length === 3 && JSON.stringify(after) === JSON.stringify(JSON.parse(liveFiles()['books.json'])), 'one commit deletes the topic: only the three original books remain, unchanged');
-    check(Object.keys(head).every(p => !/^chapters\/b4-/.test(p)) && !/book-4-ch/.test(head['assets/audio-links.js']), 'all its files and audio links are gone');
+    check(Object.keys(head).every(p => !/^chapters\/b4-/.test(p)) && !/book-4-ch/.test(head['assets/data/audio-links.js']), 'all its files and audio links are gone');
     check(JSON.parse(head['retired-topics.json']).retired.join() === '4', 'its number is recorded as retired');
     await page.click('#again'); await page.waitForSelector('#topic');
     check(await page.locator('#topic option[value="4"]').count() === 0, 'the topic is no longer in the list');

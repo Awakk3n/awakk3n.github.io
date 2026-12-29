@@ -3,7 +3,7 @@
    What is served is what is in the repository today, minus tooling and extras: .git, .github, node_modules, tests/, EntireWebSite/ and _site itself. The .md sources stay. */
 const fs = require('fs'), path = require('path');
 const root = path.resolve(__dirname, '..'), out = path.join(root, '_site');
-const SKIP = new Set(['.git', '.github', 'node_modules', '_site', 'tests', 'EntireWebSite']);
+const SKIP = new Set(['.git', '.github', 'node_modules', '_site', 'tests', 'EntireWebSite', 'docs', 'scripts']);
 const MAX_BYTES = 900 * 1024 * 1024;           // GitHub Pages refuses sites over 1 GB
 
 fs.rmSync(out, { recursive: true, force: true });
@@ -15,7 +15,7 @@ const exists = rel => fs.existsSync(path.join(out, rel));
 const read = rel => fs.readFileSync(path.join(out, rel), 'utf8');
 
 // 1. the files every visit needs
-['index.html', '404.html', 'admin.html', 'assets/admin.js', 'assets/admin.css', 'assets/import-core.js', 'assets/preview.js', 'books.json', 'assets/library-data.js', 'assets/search-index.js', 'assets/app.js', 'assets/site.css'].forEach(f => { if (!exists(f)) problems.push('missing from the site: ' + f); });
+['index.html', '404.html', 'admin.html', 'assets/js/admin.js', 'assets/css/admin.css', 'assets/js/import-core.js', 'assets/js/preview.js', 'books.json', 'assets/data/library-data.js', 'assets/data/search-index.js', 'assets/js/app.js', 'assets/css/site.css'].forEach(f => { if (!exists(f)) problems.push('missing from the site: ' + f); });
 
 // 2. every file the catalogue names is in the package (chapter pages, complete-book parts)
 let books = [];

@@ -1,7 +1,7 @@
 /*
  * YOUTUBE AUDIO MAP
  * Add a line for each chapter that has a YouTube audiobook companion.
- * Chapter IDs are listed in books.json and assets/library-data.js.
+ * Chapter IDs are listed in books.json and assets/data/library-data.js.
  * Example:
  * window.FIELD_AUDIO_LINKS["book-1-ch-01"] = "https://www.youtube.com/watch?v=VIDEO_ID";
  *

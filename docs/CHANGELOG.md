@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-29 — Steady chapter actions, light-mode pointer shadow, tidier folders
+- Marking a chapter read or unread no longer moves the Save · Share · Print · Read bar or the title.
+- In light mode the pointer casts a soft shadow instead of a faint tint.
+- On a phone, opening the Admin pop-up no longer zooms the page: its boxes use 16 px text on touch screens and the keyboard stays down until you tap one.
+- `assets/` is split into `css/`, `js/` and `data/`; the build script moved to `scripts/`.
+- Old patch notes removed; documentation rewritten in `docs/`. Entries below use the earlier file paths.
+
 ## 2026-10-21 — Collapsible header, Back button, consistent chapter ids, calmer pages
 - **Header:** the header is the logo and one chevron `‹`, collapsed by default. It opens to Search, Study desk, the theme icon (and the text-size control on chapters): sliding out beside the chevron on wide screens, as a small panel on phones. Escape or a click elsewhere closes it. Search and Study desk are on every page at every width (they were missing on phones); the theme button is icon-only (no "Light/Dark" word).
 - **Back button:** one style and one label, "← Back", on every page that had a back link (library, book index, reference pages, chapter sidebar, privacy). It goes back in history when you came from this site, and to the sensible destination otherwise; its accessible name says where it goes.

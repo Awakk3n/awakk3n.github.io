@@ -1,4 +1,4 @@
-/* The admin page's chapter preview (assets/preview.js) against the real builder (build_site_data.py, markdown-it).
+/* The admin page's chapter preview (assets/js/preview.js) against the real builder (build_site_data.py, markdown-it).
    Every chapter Markdown file in the repository is rendered both ways and the two results are compared block by block:
    the same headings, paragraphs, lists (and numbering), tables, code, quotes and inline formatting, with the same text.
    Links, images and the table's alignment are compared without their addresses: the preview never links or loads anything.
@@ -20,7 +20,7 @@ if (!python) { console.log('SKIP: no Python with markdown-it-py found (pip insta
 // the builder's own renderer, one call per file
 const PY = `
 import sys, json, pathlib
-root = pathlib.Path(sys.argv[1]); sys.path.insert(0, str(root))
+root = pathlib.Path(sys.argv[1]); sys.path.insert(0, str(root / 'scripts'))
 import build_site_data as b
 labels = b.extract_glossary_labels((root / 'resources' / '04_glossary.md').read_text(encoding='utf-8-sig'))
 files = json.loads(pathlib.Path(sys.argv[2]).read_text(encoding='utf-8'))
@@ -102,7 +102,7 @@ const COMPARE = () => {
     const ctx = await context(browser, {}); const page = await ctx.newPage();
     const errors = []; page.on('pageerror', e => errors.push(e.message));
     await page.goto(base + '/privacy.html', { waitUntil: 'load' });
-    await page.addScriptTag({ url: base + '/assets/preview.js' });
+    await page.addScriptTag({ url: base + '/assets/js/preview.js' });
     await page.evaluate(COMPARE);
     let identical = 0, total = 0, real = null;
     for (const f of files) {

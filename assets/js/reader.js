@@ -303,7 +303,7 @@
     }).catch(function () {
       var error = F.$('#content-error');
       error.hidden = false;
-      error.innerHTML = 'The chapter could not be loaded. Re-run <code>python build_site_data.py</code> after adding a chapter, or open the Markdown source directly: <a href="' + F.esc(chapter.file) + '" target="_blank" rel="noopener">' + F.esc(chapter.file.split('/').pop()) + '</a>.';
+      error.innerHTML = 'The chapter could not be loaded. Re-run <code>python scripts/build_site_data.py</code> after adding a chapter, or open the Markdown source directly: <a href="' + F.esc(chapter.file) + '" target="_blank" rel="noopener">' + F.esc(chapter.file.split('/').pop()) + '</a>.';
       content.innerHTML = '';
     });
   }
@@ -632,7 +632,7 @@
     document.head.appendChild(script);
   }
 
-  /* Chapter audio lives in assets/audio.js (YouTube, policy-compliant). This only decides whether the
+  /* Chapter audio lives in assets/js/audio.js (YouTube, policy-compliant). This only decides whether the
      chapter has audio and which chapter comes next. */
   function makeAudio() {
     var panel = F.$('#audio-panel');
@@ -729,7 +729,7 @@
     loadChapterContent();
   }).catch(function () {
     F.$('#reader-title').textContent = 'The library could not be loaded';
-    content.innerHTML = '<p>Reload the page. If this is a manually edited copy, rebuild its local data with <code>python build_site_data.py</code>.</p>';
+    content.innerHTML = '<p>Reload the page. If this is a manually edited copy, rebuild its local data with <code>python scripts/build_site_data.py</code>.</p>';
   });
 
   function getBookmarks() { return F.readJSON(BOOKMARKS_KEY, {}); }

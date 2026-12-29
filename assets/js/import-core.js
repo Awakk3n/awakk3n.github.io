@@ -22,7 +22,7 @@
   var ACCENTS = ['mint', 'blue', 'amber'];
   var MAX_SECTION_ID = 99;                      // ids are book-N-ch-NN: two digits
   var RECHECKED = { 'unknown-term': 1, 'broken-chapter-link': 1, 'broken-book-link': 1, 'broken-resource-link': 1, 'broken-glossary-link': 1, 'old-book3-id': 1 };
-  var AUDIO_PATH = 'assets/audio-links.js';
+  var AUDIO_PATH = 'assets/data/audio-links.js';
   var GLOSSARY_PATH = 'resources/04_glossary.md';
   var BOOKS_PATH = 'books.json';
   var RETIRED_PATH = 'retired-topics.json';       // numbers of deleted topics: never handed out again
@@ -200,7 +200,7 @@
     files = files || {};
     return {
       chapterIds: chapterIds, bookIds: bookIds,
-      resourceIds: files['assets/resource-data.js'] != null ? resourceIdsFrom(files['assets/resource-data.js']) : null,
+      resourceIds: files['assets/data/resource-data.js'] != null ? resourceIdsFrom(files['assets/data/resource-data.js']) : null,
       glossary: files[GLOSSARY_PATH] != null ? glossarySlugs(files[GLOSSARY_PATH]) : null
     };
   }
@@ -468,7 +468,7 @@
   /* Request:
        { topicId, sources: [{ name, level, drafts, replaces?, map?, audio? }], removeSources?: [name], audio?: {sectionId: url}, order?: [sectionId] }
      State:
-       { books, files?: {path: text}, paths?: [existing file paths] }   files needs assets/audio-links.js when audio changes,
+       { books, files?: {path: text}, paths?: [existing file paths] }   files needs assets/data/audio-links.js when audio changes,
        resources/04_glossary.md for the glossary check, and a section's .md to tell "replaced" from "unchanged". */
   function planImport(state, req) {
     var plan = { ok: true, topicId: req.topicId, blocked: [], warnings: [], books: null, ops: [], sources: [],
@@ -730,7 +730,7 @@
     });
     toRemove.forEach(function (id) { plan.report.audio.removed.push({ id: id, title: (oldById[id] || {}).title || id, url: currentAudio[id] }); });
     if (Object.keys(toSet).length || toRemove.length) {
-      if (audioText == null) block('assets/audio-links.js is needed to change audio links but was not provided.');
+      if (audioText == null) block('assets/data/audio-links.js is needed to change audio links but was not provided.');
       else writes[AUDIO_PATH] = updateAudioLinks(audioText, { set: toSet, remove: toRemove });
     }
 
@@ -745,7 +745,7 @@
       });
     });
     if (!ctx.glossary) plan.warnings.push({ code: 'unchecked-terms', message: 'The glossary was not available, so [[terms]] were not checked.' });
-    if (!ctx.resourceIds) plan.warnings.push({ code: 'unchecked-resources', message: 'assets/resource-data.js was not available, so links to resource pages were not checked.' });
+    if (!ctx.resourceIds) plan.warnings.push({ code: 'unchecked-resources', message: 'assets/data/resource-data.js was not available, so links to resource pages were not checked.' });
     // sections that are NOT part of this import must not be left with a broken link (for instance to a section removed now)
     var unchecked = 0;
     books.forEach(function (b) {

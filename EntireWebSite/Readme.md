@@ -1,1 +1,1 @@
-This contains the zip of the entire website, the zip from the github may not have certain folders which seemed useless thus uploading it here
+Site.zip is a backup of every file in the repository (except this folder), taken on 2026-12-29.
