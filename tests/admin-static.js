@@ -57,8 +57,8 @@ check(pages.every(f => { const t = read(f); const i = t.indexOf('<footer class="
 check(pages.every(f => (read(f).match(/href="admin\.html"/g) || []).length === 2), 'and those are the only two links to the admin page on each public page');
 check(pages.every(f => !/admin/i.test(read(f).replace(/<meta[^>]*>/gi, '').split('href="admin.html"').join('').replace(/aria-label="[^"]*"/g, '').replace(/>Admin</g, '><'))), 'nothing else on a public page mentions the admin page');
 const assets = fs.readdirSync(path.join(root, 'assets')).filter(f => /\.js$/.test(f) && !/^admin\.js$/.test(f));
-// app.js has one mention: the handler that notes which page the Admin link was clicked on
-const noted = t => t.replace('a[href="admin.html"]', '').replace("link.setAttribute('href', 'admin.html')", '');
+// app.js is allowed only the lines that open the admin page as a layer (or note which page the Admin link was clicked on)
+const noted = t => ['a[href="admin.html"]', "link.setAttribute('href', 'admin.html')", "adminFrame.src = 'admin.html#embed'", "window.location.href = 'admin.html'"].reduce((s, x) => s.split(x).join(''), t);
 check(assets.every(f => !/admin\.(html|js)|fake-github/.test(noted(read('assets/' + f)))), 'no other script refers to admin.html (apart from app.js noting the clicked page), admin.js or the practice fake');
 const data = ['books.json', 'build_site_data.py'].filter(f => fs.existsSync(path.join(root, f)));
 check(data.every(f => !/admin\.html/.test(read(f))), 'the catalogue and the builder do not list admin.html as a page (no search index entry, no menu entry)');
@@ -81,7 +81,8 @@ check(/<footer class="site-footer"><div class="footer-brand">.*<\/div><nav class
 check(/type: 'password'[^}]*autocomplete: 'current-password'/.test(code) && /name: 'username'[^}]*autocomplete: 'username'/.test(code) && /h\('form', \{ id: 'signin-form'/.test(code) && !/autocomplete: 'off'[^}]*type: 'password'|type: 'password'[^}]*autocomplete: 'off'/.test(code), 'sign-in is a normal form with a username-style field and a password field that allow the browser to save and fill the token');
 check(!/PasswordCredential|navigator\.credentials/.test(code), 'the page never hands the token to anything itself (no Credential Management calls): only the browser\'s own password manager may keep it');
 check(/h\('dialog', \{ class: 'admin-dialog', id: 'signin'/.test(code) && /showModal\(\)/.test(code) && /addEventListener\('cancel',[^;]*;\s*goBack\(\)/.test(code) && /id: 'signin-close'[^)]*onclick: goBack/.test(code), 'sign-in is a modal pop-up; its close button and the Esc key both do what Back does');
-check(/target = '_blank'/.test(code) && /S\.stage !== 'login'/.test(code), 'while signed in, links to other pages open in a new tab');
+check(!/target = '_blank'/.test(code.replace(/h\('a', \{ href: url[^}]*\}/, '')) && /a\.target = '_top'/.test(code), 'links to other pages stay in this tab (from the layer they move the whole window)');
+check(/window\.YT \|\| document\.querySelector\('script\[src\*="youtube\.com"\]'\)/.test(read('assets/app.js')), 'the layer is not used on a page where YouTube\'s script is running');
 const scripts = []; html.replace(/<script\s+src="([^"]+)"/g, (m, u) => { scripts.push(u); });
 check(scripts.join() === 'assets/theme-init.js,assets/particles.js,assets/library-data.js,assets/app.js,assets/import-core.js,assets/preview.js,assets/admin.js', 'the page loads only these scripts, all from this site: ' + scripts.join(', '));
 const stripped = strip(read('assets/preview.js'));

@@ -26,7 +26,7 @@
   root.classList.add('js');
 
   /* ---- Constants ---- */
-  var THEME = window.FIELD_THEME || { storageKey: 'field-theme', colors: { dark: '#080d14', light: '#eeece3' } };
+  var THEME = window.FIELD_THEME || { storageKey: 'field-theme', colors: { dark: '#060708', light: '#eeece3' } };
   var PROGRESS_KEY = 'field-progress';
   var READ_THRESHOLD = 0.95;          // scroll depth at which a chapter counts as read
   var THEME_SWAP_FRAMES = 2;          // frames to hold transitions off while tokens swap
@@ -163,13 +163,56 @@
     if (sameSite && window.history.length > 1) { event.preventDefault(); window.history.back(); }
   });
 
-  /* ---- The Admin link notes which page and scroll position it was clicked on, so the sign-in pop-up can show that page behind it ---- */
+  /* ---- Admin opens as a layer over the current page, without leaving it. The admin page runs inside the layer with its own strict policy ---- */
+  var adminFrame = null, adminOpener = null, adminTimer = 0;
+  function openAdmin(opener) {
+    adminOpener = opener;
+    adminFrame = document.createElement('iframe');
+    adminFrame.className = 'admin-overlay'; adminFrame.title = 'Admin';
+    adminFrame.src = 'admin.html#embed';
+    Array.prototype.forEach.call(document.body.children, function (el) { if (!el.inert) { el.inert = true; el.setAttribute('data-admin-inert', ''); } });
+    document.body.appendChild(adminFrame);
+    document.documentElement.classList.add('has-admin');
+    window.history.pushState({ fieldAdmin: true }, '');
+    adminTimer = window.setTimeout(function () { window.location.href = 'admin.html'; }, 8000);      // the layer did not start: go to the page instead
+  }
+  function closeAdmin() {
+    window.clearTimeout(adminTimer);
+    adminFrame.remove(); adminFrame = null;
+    document.documentElement.classList.remove('has-admin');
+    Array.prototype.forEach.call(document.querySelectorAll('[data-admin-inert]'), function (el) { el.inert = false; el.removeAttribute('data-admin-inert'); });
+    if (adminOpener) adminOpener.focus({ preventScroll: true });
+  }
   document.addEventListener('click', function (event) {
     var link = event.target.closest ? event.target.closest('a[href="admin.html"]') : null;
-    if (!link || document.body.classList.contains('admin')) return;
-    var page = (location.pathname.split('/').pop() || 'index.html') + location.search + location.hash;
-    link.hash = 'from=' + encodeURIComponent(page) + '&y=' + Math.round(window.scrollY);
-    window.setTimeout(function () { link.setAttribute('href', 'admin.html'); }, 0);
+    if (!link || document.body.classList.contains('admin') || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    // once YouTube's script is running on this page it could reach into the layer (and the token box), so load the separate page instead
+    if (window.YT || document.querySelector('script[src*="youtube.com"]')) {
+      var page = (location.pathname.split('/').pop() || 'index.html') + location.search + location.hash;
+      link.hash = 'from=' + encodeURIComponent(page) + '&y=' + Math.round(window.scrollY);
+      window.setTimeout(function () { link.setAttribute('href', 'admin.html'); }, 0);
+      return;
+    }
+    event.preventDefault();
+    if (!adminFrame) openAdmin(link);
+  });
+  window.addEventListener('message', function (event) {
+    if (!adminFrame || event.origin !== location.origin || event.source !== adminFrame.contentWindow || !event.data) return;
+    if (event.data.fieldAdmin === 'ready') { window.clearTimeout(adminTimer); adminFrame.classList.add('is-ready'); adminFrame.focus();
+      var box = adminFrame.contentDocument.querySelector('#signin #repo');       // put the cursor in the first empty box of the pop-up
+      if (box) (box.value ? adminFrame.contentDocument.getElementById('token') : box).focus();
+    }
+    if (event.data.fieldAdmin === 'close') window.history.back();
+  });
+  // the theme switch used inside the layer applies to the page behind as well
+  window.addEventListener('storage', function (event) {
+    if (adminFrame && event.key === 'field-theme' && (event.newValue === 'light' || event.newValue === 'dark')) applyTheme(event.newValue);
+  });
+  window.addEventListener('popstate', function () {
+    if (!adminFrame) return;
+    var dirty = adminFrame.contentWindow.FieldAdminDirty;
+    if (dirty && dirty() && !window.confirm('Close Admin? Files you added and have not published will be lost.')) { window.history.pushState({ fieldAdmin: true }, ''); return; }
+    closeAdmin();
   });
 
   /* ---- "/" focuses whichever search field the page has ---- */

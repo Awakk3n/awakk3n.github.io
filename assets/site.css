@@ -62,17 +62,17 @@
   --nav-h: 74px;
   --hero-h: 594px;
 
-  /* colour — dark: layered ink, never pure black */
-  --bg: #080d14;               --bg-rgb: 8, 13, 20;
-  --bg-2: #0c131d;             --bg-2-rgb: 12, 19, 29;
-  --surface: #101a26;
-  --surface-2: #152230;
-  --border: #283945;
-  --border-strong: #3a515e;
+  /* colour — dark: neutral near-black, never pure black */
+  --bg: #060708;               --bg-rgb: 6, 7, 8;
+  --bg-2: #0a0b0d;             --bg-2-rgb: 10, 11, 13;
+  --surface: #101214;
+  --surface-2: #171a1d;
+  --border: #262c30;
+  --border-strong: #40494f;
   --text: #edf4f3;
   --muted: #a3b3bd;
   --subtle: #7d909a;
-  --text-inverse: #081018;
+  --text-inverse: #08090a;
   --a1: #82e0ca;               --a1-rgb: 130, 224, 202;
   --a2: #88a9ff;               --a2-rgb: 136, 169, 255;
   --a3: #f3bd75;               --a3-rgb: 243, 189, 117;
@@ -80,12 +80,12 @@
   --accent-soft: rgba(var(--a1-rgb), .08);
   --success: #6fd9a8; --warning: #f3bd75; --danger: #f29a8a;
   --nav: rgba(var(--bg-rgb), .96);   /* nearly solid: reading text must not ghost through the header */
-  --scrim: rgba(3, 6, 10, .62);
+  --scrim: rgba(0, 0, 0, .66);
   --mark-bg: #ffe18a; --mark-fg: #302400;
   --code-bg: var(--surface-2);
   --pre-bg: var(--surface);
   --pre-fg: var(--text);
-  --media-bg: #0a151e;
+  --media-bg: #0b0d0f;
   --glow-1: .09; --glow-2: .05; --cursor-glow: .075; --core-a: .2;   /* particle-field lights (see .field-glow) */
 
   /* elevation: dark separates with borders and a faint glow, not heavy shadow */
@@ -94,11 +94,11 @@
 
   /* atmosphere */
   --page-bg:
-    radial-gradient(ellipse 68% 58% at 96% 8%, rgba(var(--a2-rgb), .08), transparent 74%),
+    radial-gradient(ellipse 68% 58% at 96% 8%, rgba(var(--a2-rgb), .025), transparent 74%),
     radial-gradient(ellipse 54% 52% at 4% 32%, rgba(var(--a1-rgb), .05), transparent 78%),
     linear-gradient(180deg, var(--bg) 0%, var(--bg-2) 38%, var(--bg) 100%);
   --hero-bg:
-    radial-gradient(ellipse 47% 78% at 83% 20%, rgba(var(--a2-rgb), .11) 0%, rgba(var(--a2-rgb), .04) 46%, transparent 75%),
+    radial-gradient(ellipse 47% 78% at 83% 20%, rgba(var(--a2-rgb), .035) 0%, rgba(var(--a2-rgb), .012) 46%, transparent 75%),
     radial-gradient(ellipse 40% 62% at 74% 88%, rgba(var(--a1-rgb), .09) 0%, rgba(var(--a1-rgb), .03) 49%, transparent 76%),
     radial-gradient(ellipse 30% 40% at 8% 8%, rgba(var(--a3-rgb), .04) 0%, transparent 74%),
     linear-gradient(112deg, var(--bg) 0%, var(--bg-2) 60%, var(--bg) 100%);
@@ -555,7 +555,7 @@ mark.search-hit { box-shadow: 0 0 0 2px rgba(255, 207, 100, .25); }
 .audio-terms a:hover { color: var(--a1); }
 .audio-panel-error { color: var(--muted); font-size: var(--fs-sm); }
 /* Outline via box-shadow, not border: a border would eat into min-height and leave the iframe under YouTube's 200 px floor. */
-.audio-stage { position: relative; min-width: 0; width: min(100%, 480px); aspect-ratio: 16 / 9; min-height: 208px; background: #06090d; box-shadow: 0 0 0 1px var(--border); }
+.audio-stage { position: relative; min-width: 0; width: min(100%, 480px); aspect-ratio: 16 / 9; min-height: 208px; background: #060708; box-shadow: 0 0 0 1px var(--border); }
 .audio-stage.is-error { aspect-ratio: auto; min-height: 0; background: var(--surface-2); }
 .audio-frame { position: absolute; inset: 0; display: block; width: 100%; height: 100%; border: 0; }
 .audio-fallback { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s3); padding: var(--s5); }
@@ -1071,3 +1071,8 @@ select { padding: 7px 12px; }
 .reader-breadcrumb { margin-left: var(--s5); }
 .backlink { align-self: flex-start; justify-self: start; width: fit-content; }
 @media (max-width: 640px) { .guide-toc.az { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: calc(var(--gutter) * -1); padding-inline: var(--gutter); } .guide-toc.az::-webkit-scrollbar { display: none; } .guide-toc.az a { flex: none; } }
+
+/* Admin opened as a layer over the current page */
+.admin-overlay { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; z-index: 2000; opacity: 0; }
+.admin-overlay.is-ready { opacity: 1; }
+html.has-admin { overflow: hidden; }
