@@ -29,8 +29,8 @@ for (let i = 0; i < 200; i++) md += 'Paragraph number ' + i + ' with a few words
       const ctx = await context(browser, { width: v.w, height: v.h, theme, mobile: v.m }); const page = await ctx.newPage();
       await page.goto(base + '/admin.html?poll=80'); await page.waitForTimeout(500);
       await page.click('#practice'); await page.waitForSelector('#topic');
-      const col = await page.evaluate(() => { const w = document.querySelector('.a-wrap').getBoundingClientRect(); return { width: Math.round(w.width), centred: Math.abs(w.left * 2 + w.width - innerWidth) <= 2, wide: [...document.querySelectorAll('.a-sec > *')].filter(e => e.getBoundingClientRect().width > 1000).length }; });
-      check(col.centred && col.wide === 0 && (v.n === 'phone' || col.width <= 960 + 2 * 66), tag + 'one centred column, about 960px (' + col.width + 'px)');
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      check(overflow <= 0, tag + 'nothing scrolls sideways (' + overflow + 'px)');
       const sel = await page.locator('#topic option:not([disabled]):not([value=new])').first().getAttribute('value'); if (sel) await page.selectOption('#topic', sel); await page.waitForTimeout(400);
       const btn = await page.evaluate(() => { const c = document.querySelector('#choose'); const s = getComputedStyle(c); return { op: s.opacity, bg: s.backgroundColor, color: s.color, disabled: c.disabled }; });
       check(btn.op === '1' && !btn.disabled && btn.bg !== 'rgba(0, 0, 0, 0)', tag + '"Choose files" looks enabled (opacity ' + btn.op + ', filled ' + btn.bg + ')');

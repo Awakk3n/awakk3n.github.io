@@ -258,8 +258,36 @@
 
   /* ------------------------------------------------------------------ views (the site's own header, footer, fonts, colours and buttons; one centred column) */
   var session = document.getElementById('session'), backLink = document.getElementById('back-link'), lastRepo = '';
-  function secHead(id, title) { return h('h2', { id: id + '-h', text: title }); }
-  function sec(id, title) { return h('section', { class: 'a-sec', id: id, 'aria-labelledby': id + '-h' }, secHead(id, title)); }
+  function secHead(id, label, title) {
+    return h('div', { class: 'study-section-heading' }, h('div', {}, h('p', { class: 'section-kicker', text: label }), h('h2', { id: id + '-h' }, title, h('span', { class: 'period', text: '.' }))));
+  }
+  function sec(id, label, title) { return h('section', { class: 'study-section admin-section', id: id, 'aria-labelledby': id + '-h' }, secHead(id, label, title)); }
+  // the numbers shown in each section's label: sections the page is not showing do not take a number
+  function nos() { var withSections = !isNew() && !!topicObj(); return { topic: 1, files: 2, sections: withSections ? 3 : 0, publish: withSections ? 4 : 3, undo: withSections ? 5 : 4 }; }
+  function kick(no, label) { return String(no).padStart(2, '0') + ' / ' + label; }
+
+  /* ---- while the sign-in pop-up is open, the page you came from shows behind it (a same-site frame that cannot be clicked or focused) */
+  var PUBLIC_PAGE = /^(index|book|read|resource|search|study|privacy|404)\.html([?#].*)?$/;
+  function cameFrom() {
+    var m = /^#from=([^&]*)&y=(\d+)$/.exec(location.hash), page = '', y = 0;
+    try {
+      if (m) { page = decodeURIComponent(m[1]); y = Number(m[2]); }
+      else if (document.referrer && new URL(document.referrer).origin === location.origin) { var u = new URL(document.referrer); page = (u.pathname.split('/').pop() || 'index.html') + u.search; }
+    } catch (e) { page = ''; }
+    return PUBLIC_PAGE.test(page) ? { page: page, y: y } : { page: 'index.html', y: 0 };
+  }
+  function syncBackdrop() {
+    var frame = document.getElementById('backdrop');
+    document.body.classList.toggle('has-backdrop', S.stage === 'login');
+    if (S.stage !== 'login') { if (frame) frame.remove(); return; }
+    if (frame) return;
+    var from = cameFrom();
+    frame = h('iframe', { class: 'admin-backdrop', id: 'backdrop', title: 'The page you came from', tabIndex: -1, 'aria-hidden': 'true' });
+    frame.setAttribute('inert', '');
+    frame.addEventListener('load', function () { try { frame.contentWindow.scrollTo({ top: from.y, behavior: 'instant' }); } catch (e) { /* the frame stays at the top */ } });
+    frame.src = from.page;
+    document.body.append(frame);
+  }
   function field(id, label, input, note) { return h('div', { class: 'admin-field' }, h('label', { for: id, text: label }), input, note ? h('small', { class: 'practice-config-note', text: note }) : null); }
 
   function render() {
@@ -269,9 +297,10 @@
       session.append(h('span', { class: 'admin-mono', id: 'session-info', text: S.repo + ' · ' + S.branch + ' · ' + short(S.snap && S.snap.commit) }), h('button', { class: 'reader-tool', type: 'button', id: 'logout', text: 'Log out', onclick: logOut }));
     }
     if (S.stage === 'login') renderLogin();
-    else if (S.stage === 'loading') app.replaceChildren(h('section', { class: 'a-sec' }, h('p', { class: 'loading-line', text: 'Reading the repository…' })));
+    else if (S.stage === 'loading') app.replaceChildren(h('section', { class: 'study-section' }, h('p', { class: 'loading-line', text: 'Reading the repository…' })));
     else if (S.stage === 'publishing') renderPublish();
     else renderMain();
+    syncBackdrop();
     syncLinks();
   }
 
@@ -321,16 +350,16 @@
   function renderMain() {
     var kids = [];
     if (S.mode === 'practice' || S.error) {
-      var top = h('section', { class: 'a-sec a-first' });
+      var top = h('section', { class: 'study-section admin-top' });
       if (S.mode === 'practice') top.append(practiceBar());
       if (S.error) { top.append(h('div', { class: 'admin-box admin-box-bad', role: 'alert' }, S.error)); S.error = ''; }
       kids.push(top);
     }
-    R.topic = h('section', { class: 'a-sec', id: 'panel-topic', 'aria-labelledby': 'panel-topic-h' });
-    R.uploads = h('section', { class: 'a-sec', id: 'panel-files', 'aria-labelledby': 'panel-files-h' });
-    R.sections = h('section', { class: 'a-sec', id: 'panel-sections', 'aria-labelledby': 'panel-sections-h' });
-    R.summary = h('section', { class: 'a-sec', id: 'panel-publish', 'aria-labelledby': 'panel-publish-h' });
-    R.undo = h('section', { class: 'a-sec', id: 'panel-undo', 'aria-labelledby': 'panel-undo-h' });
+    R.topic = h('section', { class: 'study-section admin-section', id: 'panel-topic', 'aria-labelledby': 'panel-topic-h' });
+    R.uploads = h('section', { class: 'study-section admin-section', id: 'panel-files', 'aria-labelledby': 'panel-files-h' });
+    R.sections = h('section', { class: 'study-section admin-section', id: 'panel-sections', 'aria-labelledby': 'panel-sections-h' });
+    R.summary = h('section', { class: 'study-section admin-section', id: 'panel-publish', 'aria-labelledby': 'panel-publish-h' });
+    R.undo = h('section', { class: 'study-section admin-section data-section', id: 'panel-undo', 'aria-labelledby': 'panel-undo-h' });
     kids.push(R.topic, R.uploads, R.sections, R.summary, R.undo);
     app.replaceChildren.apply(app, kids);
     renderTopic(); renderUploads(); renderSections(); refresh(); renderUndo();
@@ -352,7 +381,7 @@
   }
   function renderTopic() {
     var box = R.topic; box.replaceChildren();
-    box.append(secHead('panel-topic', 'Topic'));
+    box.append(secHead('panel-topic', kick(nos().topic, 'TOPIC'), 'Choose a topic'));
     var sel = h('select', { id: 'topic', onchange: function (e) { S.topicSel = e.target.value; resetTopicState(); rebuildAll(); renderTopic(); renderUploads(); renderSections(); refresh(); renderUndo(); } });
     S.snap.books.forEach(function (b) {
       var count = b.chapters.filter(function (c) { return c.kind !== 'full-book'; }).length;
@@ -360,17 +389,19 @@
         : { value: 'o' + b.id, disabled: true, text: b.title + ' — original book, cannot be changed here' }));
     });
     sel.append(h('option', { value: 'new', selected: isNew(), text: '+ Create a new topic' }));
-    var pick = h('div', { class: 'admin-field' }, h('label', { class: 'sr-only', for: 'topic', text: 'Topic' }), sel);
+    var pick = h('div', { class: 'practice-config' }, h('label', { for: 'topic', text: 'Topic' }), sel);
     if (isNew()) {
       function nfield(id, label, key, area) {
         var el = h(area ? 'textarea' : 'input', { id: id, value: S.newTopic[key], type: area ? undefined : 'text', maxLength: key === 'title' ? 120 : 600, oninput: function (e) { S.newTopic[key] = e.target.value; }, onchange: refresh });
         return field(id, label, el);
       }
-      box.append(pick, h('div', { class: 'a-form' }, nfield('nt-title', 'Title', 'title', false), nfield('nt-tagline', 'Tagline', 'tagline', false), nfield('nt-desc', 'Description', 'description', true)));
+      box.append(h('div', { class: 'practice-layout' }, pick,
+        h('div', { class: 'practice-card admin-form' }, h('div', { class: 'practice-card-top' }, h('span', { class: 'section-kicker', text: 'NEW TOPIC' })),
+          nfield('nt-title', 'Title', 'title', false), nfield('nt-tagline', 'Tagline', 'tagline', false), nfield('nt-desc', 'Description', 'description', true))));
       return;
     }
     var topic = topicObj(); if (!topic) return;
-    box.append(pick, detailsCard(topic));
+    box.append(h('div', { class: 'practice-layout' }, pick, detailsCard(topic)));
     var files = I.topicFiles(topic);
     if (!files.length) return;
     box.append(h('h3', { class: 'admin-subhead', text: 'Files in this topic' }));
@@ -393,7 +424,7 @@
       var el = h(area ? 'textarea' : 'input', { id: id, value: d[key], type: area ? undefined : 'text', maxLength: key === 'title' ? 120 : 600, oninput: function (e) { d[key] = e.target.value; }, onchange: refresh });
       return field(id, label, el);
     }
-    return h('div', { class: 'a-form', id: 'details-box' },
+    return h('div', { class: 'practice-card admin-form', id: 'details-box' }, h('div', { class: 'practice-card-top' }, h('span', { class: 'section-kicker', text: 'TOPIC DETAILS' })),
       f('td-title', 'Title', 'title', false), f('td-tagline', 'Tagline', 'tagline', false), f('td-desc', 'Description', 'description', true),
       h('div', { class: 'admin-actions' }, h('button', { class: 'a-danger', type: 'button', id: 'delete-topic', text: 'Delete this topic', onclick: function () { S.deleting = true; S.typed = ''; renderTopic(); document.getElementById('delete-title').focus(); } })),
       S.deleting ? deletePanel(topic) : null);
@@ -422,7 +453,7 @@
 
   function renderUploads() {
     var box = R.uploads; box.replaceChildren(); rowRefs = []; orderRefs = [];
-    box.append(secHead('panel-files', 'Add files'));
+    box.append(secHead('panel-files', kick(nos().files, 'FILES'), 'Add files'));
     var input = h('input', { type: 'file', id: 'file-input', multiple: true, accept: '.md,.markdown,.txt,text/markdown,text/plain', onchange: function (e) { addFiles(e.target.files); e.target.value = ''; } });
     input.hidden = true;
     var drop = h('div', { class: 'admin-drop', id: 'drop' }, h('p', { text: 'Drop Markdown files here, or' }), h('button', { class: 'button', type: 'button', id: 'choose', text: 'Choose files', onclick: function () { input.click(); } }), input);
@@ -437,8 +468,8 @@
   function replacesLabel(u) { return u.rep.how === 'name' ? 'same file name' : u.rep.how === 'headings' ? 'the headings match' : 'no match'; }
 
   function uploadCard(u) {
-    var topic = topicObj(), card = h('div', { class: 'a-upload', 'data-upload': u.name });
-    card.append(h('div', { class: 'a-upload-head' }, h('strong', { class: 'admin-mono a-upload-name', text: u.name }),
+    var topic = topicObj(), card = h('div', { class: 'practice-card admin-upload', 'data-upload': u.name });
+    card.append(h('div', { class: 'practice-card-top' }, h('span', { class: 'section-kicker admin-mono', text: u.name }),
       h('span', { class: 'admin-muted admin-small', text: I.countWords(u.text).toLocaleString() + ' words' }),
       h('button', { class: 'reader-tool', type: 'button', text: 'Remove this upload', onclick: function () { S.uploads = S.uploads.filter(function (x) { return x !== u; }); redo(); } })));
     var controls = h('div', { class: 'admin-row' });
@@ -587,7 +618,7 @@
     box.hidden = false;
     var regular = regularOf(topic), byId = {}, now = I.readAudio(S.snap.files['assets/audio-links.js'] || '');
     regular.forEach(function (c) { byId[c.id] = c; });
-    box.append(secHead('panel-sections', 'Sections'));
+    box.append(secHead('panel-sections', kick(nos().sections, 'SECTIONS'), 'Sections on the site'));
     if (!regular.length) { box.append(h('p', { class: 'admin-muted', text: 'No sections yet.' })); return; }
     var order = siteOrder(topic);
     var rows = order.map(function (id, i) {
@@ -620,7 +651,7 @@
   function renderSummary() {
     var box = R.summary; if (!box) return; box.replaceChildren();
     var plan = S.plan, ops = publishOps(plan), topic = topicObj();
-    box.append(secHead('panel-publish', 'Publish'));
+    box.append(secHead('panel-publish', kick(nos().publish, 'PUBLISH'), 'Check and publish'));
     if (!plan) return;
     if (!plan.ok) {
       box.append(h('div', { class: 'admin-box admin-box-bad', role: 'alert', id: 'blocked' }, h('strong', { text: 'Before you can publish' }), h('ul', {}, plan.blocked.map(function (m) { return h('li', { text: m }); }))));
@@ -785,7 +816,7 @@
   function renderPublish() {
     if (S.stage !== 'publishing') return;
     var pub = S.pub, b = pub.build || { state: 'idle' }, kids = [];
-    var s1 = sec('panel-steps', pub.error ? 'Publishing stopped' : pub.pushed ? (pub.kind === 'undo' ? 'Undone' : pub.kind === 'delete-topic' ? 'Topic deleted' : 'Published') : 'Publishing');
+    var s1 = sec('panel-steps', kick(1, 'COMMIT'), pub.error ? 'Publishing stopped' : pub.pushed ? (pub.kind === 'undo' ? 'Undone' : pub.kind === 'delete-topic' ? 'Topic deleted' : 'Published') : 'Publishing');
     if (S.mode === 'practice') s1.append(h('div', { class: 'admin-practice' }, h('strong', { text: 'PRACTICE MODE' }), h('span', { class: 'admin-small', text: 'Nothing here is real.' })));
     s1.append(h('ul', { class: 'admin-steps', id: 'steps' }, pub.steps.map(function (s) { return h('li', { class: s.state, text: s.label }); })));
     kids.push(s1);
@@ -798,7 +829,7 @@
       s1.append(h('p', { class: 'admin-small' }, 'Commit ', h('span', { class: 'admin-mono', id: 'commit-sha', text: pub.sha }), ' ', url ? ghLink(url, '(view on GitHub)') : null));
       var build = jobText(jobFor(b.jobs, 'build')), dep = jobText(jobFor(b.jobs, 'deploy'));
       var runUrl = b.run && b.run.html_url;
-      var s2 = sec('panel-build', 'Build'); kids.push(s2);
+      var s2 = sec('panel-build', kick(2, 'BUILD'), 'Build and deploy'); kids.push(s2);
       if (b.state === 'waiting') s2.append(h('p', { class: 'admin-muted', id: 'build-status', text: 'Waiting for GitHub Actions to start the build…' }));
       else if (b.state === 'norun') s2.append(h('div', { class: 'admin-box admin-box-warn', id: 'build-status' }, 'No build started within two minutes. Your commit is saved. Check the Actions tab of the repository.'));
       else if (b.state === 'unknown') s2.append(h('div', { class: 'admin-box admin-box-warn', id: 'build-status' }, 'Could not read the build status: ' + b.message + ' Check the Actions tab of the repository.'));
@@ -857,10 +888,11 @@
   function renderUndo() {
     var box = R.undo; if (!box) return; box.replaceChildren();
     var snap = S.snap, eligible = I.isAdminPublish(snap.headMessage) && !I.isAdminUndo(snap.headMessage) && snap.parents.length === 1, u = S.undo;
-    box.append(secHead('panel-undo', 'Undo last publish'));
+    box.append(secHead('panel-undo', kick(nos().undo, 'UNDO'), 'Undo last publish'));
     if (!eligible) { box.append(h('p', { class: 'admin-muted', id: 'undo-none', text: 'Nothing to undo.' })); return; }
     var subject = String(snap.headMessage).split('\n')[0];
-    var card = h('div', { class: 'a-form' }, h('p', { class: 'a-undo-subject' }, h('span', { id: 'undo-subject', text: subject }), ' ', h('span', { class: 'admin-mono admin-muted', text: short(snap.commit) })));
+    var card = h('div', { class: 'practice-card admin-form' }, h('div', { class: 'practice-card-top' }, h('span', { class: 'section-kicker', text: 'LATEST PUBLISH · ' + short(snap.commit) })),
+      h('h3', { id: 'undo-subject', text: subject }));
     box.append(card);
     if (!u) { card.append(h('div', { class: 'admin-actions' }, h('button', { class: 'reader-tool', type: 'button', id: 'undo-check', text: 'Undo this publish…', onclick: loadUndo }))); return; }
     if (u.loading) { card.append(h('p', { class: 'admin-muted', text: 'Reading the previous version…' })); return; }

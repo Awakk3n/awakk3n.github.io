@@ -18,6 +18,7 @@ check(!!meta, 'the page sets its security policy in a <meta http-equiv="Content-
 const csp = meta ? meta[1] : '';
 const dir = name => ((csp.split(';').map(x => x.trim()).filter(x => x.indexOf(name + ' ') === 0 || x === name)[0] || '').split(/\s+/).slice(1));
 check(dir('default-src').join() === "'none'", "default-src is 'none'");
+check(dir('frame-src').join() === "'self'", 'only this site\'s own pages can be framed (the background of the sign-in pop-up)');
 check(dir('script-src').join() === "'self'", "scripts may only come from this site (no inline, no eval, nothing external)");
 check(dir('connect-src').sort().join() === "'self',https://api.github.com", 'the page may only connect to this site and https://api.github.com');
 check(!/unsafe-inline|unsafe-eval|\*|data:(?!.*img)/.test(csp.replace(/img-src[^;]*/, '')), 'the policy has no unsafe-inline, unsafe-eval or wildcard');
@@ -56,7 +57,9 @@ check(pages.every(f => { const t = read(f); const i = t.indexOf('<footer class="
 check(pages.every(f => (read(f).match(/href="admin\.html"/g) || []).length === 2), 'and those are the only two links to the admin page on each public page');
 check(pages.every(f => !/admin/i.test(read(f).replace(/<meta[^>]*>/gi, '').split('href="admin.html"').join('').replace(/aria-label="[^"]*"/g, '').replace(/>Admin</g, '><'))), 'nothing else on a public page mentions the admin page');
 const assets = fs.readdirSync(path.join(root, 'assets')).filter(f => /\.js$/.test(f) && !/^admin\.js$/.test(f));
-check(assets.every(f => !/admin\.(html|js)|fake-github/.test(read('assets/' + f))), 'no other script refers to admin.html, admin.js or the practice fake');
+// app.js has one mention: the handler that notes which page the Admin link was clicked on
+const noted = t => t.replace('a[href="admin.html"]', '').replace("link.setAttribute('href', 'admin.html')", '');
+check(assets.every(f => !/admin\.(html|js)|fake-github/.test(noted(read('assets/' + f)))), 'no other script refers to admin.html (apart from app.js noting the clicked page), admin.js or the practice fake');
 const data = ['books.json', 'build_site_data.py'].filter(f => fs.existsSync(path.join(root, f)));
 check(data.every(f => !/admin\.html/.test(read(f))), 'the catalogue and the builder do not list admin.html as a page (no search index entry, no menu entry)');
 
@@ -73,7 +76,7 @@ const hdr = t => grab(t, /<header class="topbar"[\s\S]*?<\/header>/).replace(/ a
 check(hdr(html).length > 200 && hdr(html) === hdr(study), 'the header is the same as the Study desk page (logo, Admin / Search / Study desk menu, theme switch)');
 check(ftr(html).length > 100 && ftr(html) === ftr(study), 'the footer is the same as the Study desk page');
 check(/<a class="header-utility" href="admin\.html" aria-current="page">Admin<\/a>/.test(html), 'the Admin link in the header is marked as the current page');
-check(/<div class="a-top"><div class="a-top-id"><a class="backlink"[^>]*data-back[^>]*>[\s\S]*?<\/a><h1>Admin<\/h1><\/div><div class="admin-session" id="session" hidden><\/div><\/div>/.test(html), 'the small top area holds the Back link, "Admin", and the session line with Log out');
+check(/<section class="page-hero study-hero a-hero"><div class="page-hero-inner"><a class="backlink"[^>]*data-back[^>]*>[\s\S]*?<\/a><p class="section-kicker">[^<]*<\/p><h1>Admin<span class="period">\.<\/span><\/h1><p class="book-subtitle">[^<]*<\/p><div class="admin-session" id="session" hidden><\/div>/.test(html), 'the page hero is built like the other pages: Back, label, "Admin.", one line, then the session line with Log out');
 check(/<footer class="site-footer"><div class="footer-brand">.*<\/div><nav class="footer-nav" aria-label="Footer"><a href="privacy.html">Privacy &amp; YouTube<\/a><a href="admin.html">Admin<\/a><a href="#top" class="back-top">/.test(html), 'the footer: logo and counts on the left; Privacy, Admin and Back to top together on the right');
 check(/type: 'password'[^}]*autocomplete: 'current-password'/.test(code) && /name: 'username'[^}]*autocomplete: 'username'/.test(code) && /h\('form', \{ id: 'signin-form'/.test(code) && !/autocomplete: 'off'[^}]*type: 'password'|type: 'password'[^}]*autocomplete: 'off'/.test(code), 'sign-in is a normal form with a username-style field and a password field that allow the browser to save and fill the token');
 check(!/PasswordCredential|navigator\.credentials/.test(code), 'the page never hands the token to anything itself (no Credential Management calls): only the browser\'s own password manager may keep it');

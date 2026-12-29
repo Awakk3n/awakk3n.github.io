@@ -163,6 +163,15 @@
     if (sameSite && window.history.length > 1) { event.preventDefault(); window.history.back(); }
   });
 
+  /* ---- The Admin link notes which page and scroll position it was clicked on, so the sign-in pop-up can show that page behind it ---- */
+  document.addEventListener('click', function (event) {
+    var link = event.target.closest ? event.target.closest('a[href="admin.html"]') : null;
+    if (!link || document.body.classList.contains('admin')) return;
+    var page = (location.pathname.split('/').pop() || 'index.html') + location.search + location.hash;
+    link.hash = 'from=' + encodeURIComponent(page) + '&y=' + Math.round(window.scrollY);
+    window.setTimeout(function () { link.setAttribute('href', 'admin.html'); }, 0);
+  });
+
   /* ---- "/" focuses whichever search field the page has ---- */
   document.addEventListener('keydown', function (event) {
     if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
