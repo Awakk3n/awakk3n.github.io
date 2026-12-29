@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-29 — Google Analytics 4
+- Public pages on the live site load Google Analytics 4, with no consent banner. The Admin page does not, and neither does the page framed behind its sign-in pop-up.
+- With Analytics running, **Admin** opens as a separate page instead of a layer. `?analytics=off` leaves a browser out of the numbers and keeps the layer.
+- The privacy page now describes the cookies and what is collected.
+
 ## 2026-12-29 — Steady chapter actions, light-mode pointer shadow, tidier folders
 - Marking a chapter read or unread no longer moves the Save · Share · Print · Read bar or the title.
 - In light mode the pointer casts a soft shadow instead of a faint tint.

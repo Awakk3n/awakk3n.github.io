@@ -192,8 +192,8 @@
   document.addEventListener('click', function (event) {
     var link = event.target.closest ? event.target.closest('a[href="admin.html"]') : null;
     if (!link || document.body.classList.contains('admin') || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey) return;
-    // once YouTube's script is running on this page it could reach into the layer (and the token box), so load the separate page instead
-    if (window.YT || document.querySelector('script[src*="youtube.com"]')) {
+    // once a Google script (Analytics or YouTube) is running on this page it could reach into the layer (and the token box), so load the separate page instead
+    if (window.gtag || window.YT || document.querySelector('script[src*="youtube.com"]')) {
       var from = cameFromHere();
       window.name = 'field-from:' + encodeURIComponent(from.page) + '|' + from.y;        // handed to the admin page without showing in its address
       return;

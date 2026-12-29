@@ -1,6 +1,6 @@
 # The Product Field
 
-A static product-management learning library, served by GitHub Pages at <https://awakk3n.github.io/>: handbooks read chapter by chapter, companion references, full-text search, study paths, timed interview practice and chapter audio. No server, no accounts, no analytics.
+A static product-management learning library, served by GitHub Pages at <https://awakk3n.github.io/>: handbooks read chapter by chapter, companion references, full-text search, study paths, timed interview practice and chapter audio. No server and no accounts. Google Analytics 4 counts visits on the live site (see [docs/MECHANISMS.md](docs/MECHANISMS.md#analytics)).
 
 ## Documentation
 
