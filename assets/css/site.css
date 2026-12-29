@@ -154,7 +154,7 @@
 
 /* Light mode: the header and the reader's chip bar are solid paper (they sit over reading text). */
 :root[data-theme="light"] .topbar { background-color: var(--bg); }
-:root[data-theme="light"] .reader-page .reader-outline { background-color: var(--surface); }
+@media (max-width: 1150px) { :root[data-theme="light"] .reader-page .reader-outline { background-color: var(--surface); } }   /* wider screens: a side column with no panel, as in dark mode */
 
 /* ---------- 2. Base ---------- */
 *, *::before, *::after { box-sizing: border-box; }
@@ -678,7 +678,7 @@ mark.search-hit { box-shadow: 0 0 0 2px rgba(255, 207, 100, .25); }
   .reader-breadcrumb { display: none; }
   /* The outline becomes a sticky chip bar above the chapter. */
   .reader-page { display: flex; flex-direction: column; gap: var(--s5); }
-  .reader-page .reader-rail { order: 0; width: 100%; top: calc(var(--nav-h) + var(--s3)); }
+  .reader-page .reader-rail { order: 0; width: 100%; position: static; }   /* stacked above the chapter, so it scrolls away instead of covering the text */
   .reader-page .reader-outline { order: 1; width: 100%; position: sticky; top: var(--nav-h); z-index: var(--z-sticky); padding: 6px var(--s3) 4px; border: 1px solid var(--border); border-left: 2px solid var(--a1); background: var(--bg); box-shadow: var(--shadow-1); }
   .reader-page .reader-main { order: 2; width: 100%; }
   .reader-page .reader-outline .section-kicker, .reader-page .reader-outline .outline-note { display: none; }
