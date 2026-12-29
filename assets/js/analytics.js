@@ -16,6 +16,8 @@
   window.gtag = function () { window.dataLayer.push(arguments); };
   window.gtag('js', new Date());
   window.gtag('config', ID);
+  // what broke on this page, noted by error-log.js: earlier failures first, then any later ones
+  if (window.FieldErrors) window.FieldErrors.sendWith(function (description) { window.gtag('event', 'exception', { description: description, fatal: false }); });
   var tag = document.createElement('script');
   tag.async = true;
   tag.src = 'https://www.googletagmanager.com/gtag/js?id=' + ID;

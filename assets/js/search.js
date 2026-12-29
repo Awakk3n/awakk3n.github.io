@@ -120,6 +120,7 @@
 
     if (!docs || !postings) {
       status.textContent = 'Search index could not load. Refresh the page and try again.';
+      F.trackError('search index did not load');
       return;
     }
     if (!words.length) {
@@ -150,20 +151,8 @@
       : '<p class="search-hint">No matches. Try fewer words or choose “Everything”.</p>';
   }
 
-  /* Analytics: what was typed, once it has settled (the results themselves follow every keystroke). Anything with an "@" is left
-     out, so an email address is never sent. A result count of 0 shows what readers look for and the library lacks. */
-  var REPORT_DELAY_MS = 1500, reportTimer = 0, reported = '';
-  function report() {
-    window.clearTimeout(reportTimer);
-    var term = input.value.trim().toLowerCase().slice(0, 100);
-    if (term === reported || term.indexOf('@') >= 0 || !F.tokenize(term).length) return;
-    reported = term;
-    F.track('search', { search_term: term, result_count: found });
-  }
-  input.addEventListener('input', function () { window.clearTimeout(reportTimer); reportTimer = window.setTimeout(report, REPORT_DELAY_MS); });
-  // leaving before the pause ran out: by opening a result, or any other way
-  results.addEventListener('click', function (event) { if (reportTimer && event.target.closest('a')) report(); });
-  window.addEventListener('pagehide', function () { if (reportTimer) report(); });
+  var reportPending = F.trackSearch(input, function () { return found; });          // Analytics
+  results.addEventListener('click', function (event) { if (event.target.closest('a')) reportPending(); });
 
   input.addEventListener('input', F.debounce(search, TYPING_DELAY_MS));
   kind.addEventListener('change', search);

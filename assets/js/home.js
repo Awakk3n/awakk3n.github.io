@@ -19,6 +19,7 @@
   var books = [];
   var audio = {};
   var activeFilter = 'all';
+  var shownMatches = 0;             // chapters the list is showing, for Analytics
 
   function pad2(n) { return String(n).padStart(2, '0'); }
   function plural(count, word) { return count + ' ' + word + (count === 1 ? '' : 's'); }
@@ -137,6 +138,7 @@
         totalMatches += matches.length;
         html += bookBlock(book, matches, term);
       });
+    shownMatches = totalMatches;
 
     if (!html) {
       list.innerHTML = '<div class="empty-results">No chapters matched that search. Try a broader topic or another volume.</div>';
@@ -152,7 +154,10 @@
   var randomButton = F.$('#random-chapter');
   if (randomButton) randomButton.addEventListener('click', function () {      // a random chapter you have not read yet (any chapter once everything is read)
     var all = F.allChapters(books).filter(function (c) { return c.kind !== 'full-book'; }), unread = all.filter(function (c) { return !F.isRead(c.id); }), pool = unread.length ? unread : all;
-    if (pool.length) window.location.href = pool[Math.floor(Math.random() * pool.length)].readUrl;
+    if (!pool.length) return;
+    var picked = pool[Math.floor(Math.random() * pool.length)];
+    F.track('random_chapter', { chapter_id: picked.id });
+    window.location.href = picked.readUrl;
   });
 
   function setFilter(value) {
@@ -173,14 +178,21 @@
     })
     .then(function (mapping) { audio = mapping || {}; setFilter(activeFilter); })
     .catch(function () {
+      F.trackError('library did not load');
       list.innerHTML = '<div class="empty-results">The library index could not be loaded. Make sure <code>books.json</code> sits next to <code>index.html</code>.</div>';
     });
 
-  if (searchInput) searchInput.addEventListener('input', paint);
+  if (searchInput) {
+    searchInput.addEventListener('input', paint);
+    F.trackSearch(searchInput, function () { return shownMatches; });
+  }
   var filterRow = F.$('#filter-row');
   if (filterRow) filterRow.addEventListener('click', function (event) {
     var button = event.target.closest && event.target.closest('.filter-button');
-    if (button) setFilter(button.getAttribute('data-filter'));
+    if (!button) return;
+    var value = button.getAttribute('data-filter');
+    setFilter(value);
+    F.track('library_filter', { method: value === 'all' ? 'all volumes' : 'volume ' + value });
   });
 
   /* ---- Saved chapters ---- */

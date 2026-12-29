@@ -124,7 +124,9 @@
 
   $$('.theme-toggle').forEach(function (button) {
     button.addEventListener('click', function () {
-      switchTheme(root.dataset.theme === 'dark' ? 'light' : 'dark');
+      var theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+      switchTheme(theme);
+      track('theme_change', { method: theme });
     });
   });
 
@@ -363,9 +365,32 @@
   /* ---- Library data ---- */
   /* A Google Analytics event. It does nothing unless analytics.js has loaded Analytics (the live site, and not opted out). */
   function track(name, params) { if (window.gtag) window.gtag('event', name, params || {}); }
+  function trackError(description) { if (window.FieldErrors) window.FieldErrors.note(description); }   // a failure the page caught itself
+
+  /* What was typed into a search box, once it has settled. Anything with an "@" is left out, so an email address is never sent.
+     A result count of 0 shows what readers look for and the library lacks. count() gives the number of results then showing. The
+     returned function sends a term still waiting, for when a result is opened before the pause ran out. */
+  var SEARCH_REPORT_DELAY_MS = 1500;
+  function trackSearch(input, count) {
+    var timer = 0, reported = '';
+    function report() {
+      window.clearTimeout(timer);
+      timer = 0;
+      var term = input.value.trim().toLowerCase().slice(0, 100);
+      if (term === reported || term.indexOf('@') >= 0 || !tokenize(term).length) return;
+      reported = term;
+      track('search', { search_term: term, result_count: count() });
+    }
+    function flush() { if (timer) report(); }
+    input.addEventListener('input', function () { window.clearTimeout(timer); timer = window.setTimeout(report, SEARCH_REPORT_DELAY_MS); });
+    window.addEventListener('pagehide', flush);                    // leaving before the pause ran out
+    return flush;
+  }
 
   window.FieldSite = {
     track: track,
+    trackError: trackError,
+    trackSearch: trackSearch,
     $: $,
     $$: $$,
     esc: esc,
@@ -454,5 +479,7 @@
     if (!link || link.target === '_blank' || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     window.location.replace(link.getAttribute('href'));
+    var name = (link.textContent || '').trim().slice(0, 100);
+    if (name) window.FieldSite.track('section_jump', { section_name: name });
   });
 })();

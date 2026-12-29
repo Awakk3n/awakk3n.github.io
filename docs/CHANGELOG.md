@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-29 — Behaviour events
+- Google Analytics now records time per chapter section, use of the page controls, the search boxes on the home, volume and reference pages, and errors. The privacy page says so.
+- Links from the Share button are tagged, so visits from them can be told apart.
+
 ## 2026-12-29 — Read depth
 - Google Analytics now records when a visit gets 25%, 50% and 75% of the way down a chapter. The privacy page already covers how far you scroll.
 

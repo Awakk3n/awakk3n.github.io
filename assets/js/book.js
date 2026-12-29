@@ -11,6 +11,7 @@
   function pad2(n) { return String(n).padStart(2, '0'); }
 
   function showNotFound() {
+    F.trackError('volume not found: ' + volumeId);
     F.$('#book-title').textContent = 'Volume not found';
     F.$('#book-subtitle').textContent = 'Return to the library and choose a volume.';
     F.$('#book-stats').innerHTML = '';
@@ -50,6 +51,7 @@
     renderHeader(book);
     var list = F.$('#chapter-directory-list');
 
+    var shownRows = 0;
     function paint() {
       var term = (searchInput.value || '').toLowerCase().trim();
       var rows = book.chapters.filter(function (chapter) {
@@ -57,12 +59,15 @@
       });
       list.innerHTML = rows.map(function (chapter) { return chapterRow(chapter, audio); }).join('');
       F.$('#book-empty').hidden = rows.length > 0;
+      shownRows = rows.length;
     }
 
     paint();
     searchInput.addEventListener('input', paint);
+    F.trackSearch(searchInput, function () { return shownRows; });
     window.addEventListener('pageshow', function (event) { if (event.persisted) paint(); });
   }).catch(function () {
+    F.trackError('library did not load');
     F.$('#book-title').textContent = 'The library could not be loaded';
     F.$('#book-subtitle').textContent = 'Check that books.json is present alongside this page.';
   });

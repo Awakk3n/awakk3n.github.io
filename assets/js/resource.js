@@ -24,6 +24,7 @@
   var coreCheckbox = F.$('#filter-core');
 
   function fail(message) {
+    F.trackError('resource: ' + message);
     document.title = 'Resource not found — The Product Field';
     F.$('#resource-title').textContent = 'Resource not found';
     F.$('#resource-description').textContent = message;
@@ -262,28 +263,33 @@
     return { shown: shown, total: groups.length };
   }
 
+  var shownEntries = 0;                  // entries left by the latest search, for Analytics
   function updateUI() {
     var query = (input.value || '').trim().toLowerCase();
     var active;
     if (resource.kind === 'interview-bank') {
       active = !!query || !!typeSelect.value || !!difficultySelect.value || !!companySelect.value;
       var questions = filterGroups('interview-bank', active, query);
+      shownEntries = questions.shown;
       results.textContent = active
         ? questions.shown + ' of ' + questions.total + ' interview questions'
         : questions.total + ' interview questions';
       empty.hidden = !active || questions.shown > 0;
     } else if (resource.kind === 'guide') {
       var guide = filterGuide(!!query, query);
+      shownEntries = guide.shown;
       results.textContent = query ? guide.shown + ' of ' + guide.total + ' guide sections' : guide.total + ' guide sections';
       empty.hidden = !query || guide.shown > 0;
     } else if (resource.kind === 'glossary') {
       active = !!query;
       var terms = filterGroups('glossary', active, query);
+      shownEntries = terms.shown;
       results.textContent = active ? terms.shown + ' of ' + terms.total + ' terms' : terms.total + ' terms';
       empty.hidden = !active || terms.shown > 0;
     } else {
       active = !!query || coreCheckbox.checked;
       var frameworks = filterFrameworks(active, query);
+      shownEntries = frameworks.shown;
       if (coreCheckbox.checked) {
         results.textContent = active ? frameworks.shown + ' of ' + frameworks.total + ' frameworks · core only'
           : frameworks.total + ' frameworks';
@@ -360,8 +366,14 @@
     }
 
     input.addEventListener('input', updateUI);
+    F.trackSearch(input, function () { return shownEntries; });
     [typeSelect, difficultySelect, companySelect, coreCheckbox].forEach(function (control) {
-      if (control) control.addEventListener('change', updateUI);
+      if (!control) return;
+      control.addEventListener('change', function () {
+        updateUI();
+        F.track('library_filter', { method: control.type === 'checkbox' ? 'core only: ' + (control.checked ? 'on' : 'off')
+          : control.id.replace('filter-', '') + ': ' + control.options[control.selectedIndex].text });
+      });
     });
     clearButton.addEventListener('click', function () {
       input.value = '';
