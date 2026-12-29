@@ -192,8 +192,8 @@
   document.addEventListener('click', function (event) {
     var link = event.target.closest ? event.target.closest('a[href="admin.html"]') : null;
     if (!link || document.body.classList.contains('admin') || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey) return;
-    // once YouTube's script is running on this page it could reach into the layer (and the token box), so load the separate page instead
-    if (window.YT || document.querySelector('script[src*="youtube.com"]')) {
+    // once a Google script (Analytics or YouTube) is running on this page it could reach into the layer (and the token box), so load the separate page instead
+    if (window.gtag || window.YT || document.querySelector('script[src*="youtube.com"]')) {
       var from = cameFromHere();
       window.name = 'field-from:' + encodeURIComponent(from.page) + '|' + from.y;        // handed to the admin page without showing in its address
       return;
@@ -438,5 +438,17 @@
     event.preventDefault();
     var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     window.scrollTo({ top: 0, left: 0, behavior: reduce ? 'auto' : 'smooth' });
+  });
+})();
+
+/* Jumping to a section (the reader's outline, the glossary's letters, any "#…" link) replaces the history entry instead of adding
+   one, so Back, ours or the browser's, leaves the page rather than stepping back through the sections visited. */
+(function () {
+  'use strict';
+  document.addEventListener('click', function (event) {
+    var link = event.target.closest && event.target.closest('a[href^="#"]');
+    if (!link || link.target === '_blank' || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    window.location.replace(link.getAttribute('href'));
   });
 })();

@@ -9,7 +9,7 @@ Use a fine-grained GitHub token for this repository only: **Contents: read and w
 Create a topic, edit its details, upload files (split at `#`, `##` or not at all), rename, reorder, merge, preview, attach YouTube links, delete sections or a topic, publish, watch the build, and undo the latest publish.
 
 ## Opening it
-Clicking **Admin** opens it as a layer over the current page: no reload, the address bar shows `admin.html`, and Esc, the close button or the browser's Back button return you. If audio has been played on that page, Admin loads as a separate page instead, so YouTube's script cannot reach the token box. Leaving Admin signs you out.
+Clicking **Admin** opens it as a layer over the current page: no reload, the address bar shows `admin.html`, and Esc, the close button or the browser's Back button return you. If audio has been played on that page, or Google Analytics is running on it, Admin loads as a separate page instead, so those scripts cannot reach the token box. Analytics runs for every visitor of the live site, so to get the layer there, open any page once with `?analytics=off`. Leaving Admin signs you out.
 
 ## Safety rules
 - The token stays in memory: never in storage, the URL, the page or a commit.
