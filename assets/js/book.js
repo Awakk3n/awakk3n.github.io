@@ -10,7 +10,10 @@
 
   function pad2(n) { return String(n).padStart(2, '0'); }
 
+  function showHero() { F.$('.page-hero-inner').removeAttribute('data-pending'); }
+
   function showNotFound() {
+    showHero();
     F.trackError('volume not found: ' + volumeId);
     F.$('#book-title').textContent = 'Volume not found';
     F.$('#book-subtitle').textContent = 'Return to the library and choose a volume.';
@@ -32,6 +35,7 @@
     F.$('#book-stats').innerHTML =
       '<div class="book-stat"><b>' + pad2(regularChapters.length) + '</b><span>CHAPTERS</span></div>' +
       '<div class="book-stat"><b>' + Math.round(words / 1000) + 'k</b><span>WORDS</span></div>';
+    showHero();
   }
 
   function chapterRow(chapter, audio) {
@@ -68,6 +72,7 @@
     window.addEventListener('pageshow', function (event) { if (event.persisted) paint(); });
   }).catch(function () {
     F.trackError('library did not load');
+    showHero();
     F.$('#book-title').textContent = 'The library could not be loaded';
     F.$('#book-subtitle').textContent = 'Check that books.json is present alongside this page.';
   });

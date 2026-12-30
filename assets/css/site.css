@@ -159,7 +159,7 @@
 /* ---------- 2. Base ---------- */
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html { background: var(--bg); scroll-behavior: smooth; scroll-padding-top: calc(var(--nav-h) + var(--s4)); }
+html { background: var(--bg); scroll-padding-top: calc(var(--nav-h) + var(--s4)); }
 body {
   margin: 0; background: transparent; color: var(--text);
   font-family: var(--font-body); font-size: var(--fs-base); line-height: 1.6; overflow-x: hidden;
@@ -286,6 +286,10 @@ select { padding: 7px 9px; }
 .hero { padding: var(--s5) var(--gutter) var(--s6); }
 .page-hero, .reader-chapter-hero { display: flex; align-items: center; padding: 42px var(--gutter); }
 .page-hero-inner, .reader-chapter-hero-inner { position: relative; z-index: var(--z-content); width: 100%; max-width: var(--content); margin: auto; }
+/* A hero whose title is filled in by script stays unseen until then, so nothing moves under the reader's eyes (it is centred, and the
+   real title is rarely as tall as the placeholder). If the script never runs, it shows after a few seconds. */
+[data-pending] { visibility: hidden; animation: hero-reveal 0s 4s forwards; }
+@keyframes hero-reveal { to { visibility: visible; } }
 
 /* The two soft lights are plain gradients moved with transform: the compositor does that for free,
    whereas blitting ~1400 px translucent sprites through a 2D canvas every frame cost real raster time. */
@@ -863,11 +867,12 @@ mark.search-hit { box-shadow: 0 0 0 2px rgba(255, 207, 100, .25); }
 /* ---------- 14. Motion & print ---------- */
 @keyframes field-enter { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: no-preference) {
+  html.smooth-scroll { scroll-behavior: smooth; }
   .hero-copy .eyebrow { animation: field-enter .48s var(--ease) both; }
   .hero-copy h1 { animation: field-enter .58s var(--ease) .05s both; }
   .hero-copy .hero-deck { animation: field-enter .58s var(--ease) .11s both; }
   .hero-copy .hero-actions { animation: field-enter .58s var(--ease) .17s both; }
-  .hero-instrument, .page-hero-inner > h1, .reader-chapter-hero-inner h1 { animation: field-enter .65s var(--ease) .08s both; }
+  .hero-instrument, .page-hero-inner:not([data-pending]) > h1, .reader-chapter-hero-inner:not([data-pending]) h1 { animation: field-enter .65s var(--ease) .08s both; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }

@@ -25,6 +25,12 @@
   var root = document.documentElement;
   root.classList.add('js');
 
+  // Smooth scrolling starts with the first tap or key. Switched on from the start, it also animates the browser restoring your
+  // place after a reload, so the page showed the top and then glided down.
+  ['pointerdown', 'keydown'].forEach(function (type) {
+    window.addEventListener(type, function () { root.classList.add('smooth-scroll'); }, { capture: true, once: true });
+  });
+
   /* ---- Constants ---- */
   var THEME = window.FIELD_THEME || { storageKey: 'field-theme', colors: { dark: '#060708', light: '#eeece3' } };
   var PROGRESS_KEY = 'field-progress';

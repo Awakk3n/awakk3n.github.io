@@ -23,7 +23,10 @@
   var companySelect = F.$('#filter-company');
   var coreCheckbox = F.$('#filter-core');
 
+  function showHero() { F.$('.page-hero-inner').removeAttribute('data-pending'); }
+
   function fail(message) {
+    showHero();
     F.trackError('resource: ' + message);
     document.title = 'Resource not found — The Product Field';
     F.$('#resource-title').textContent = 'Resource not found';
@@ -409,6 +412,7 @@
   F.$('#resource-description').textContent = resource.description;
   F.$('#resource-count').textContent = resource.count.toUpperCase();
   if (resource.kind === 'guide') F.$('#resource-count').parentElement.querySelector('span').textContent = 'READING GUIDE';
+  showHero();
 
   // Load only the selected resource; script caches work on GitHub Pages and file://.
   if (window.FIELD_RESOURCE_HTML && typeof window.FIELD_RESOURCE_HTML[resource.id] === 'string') {
