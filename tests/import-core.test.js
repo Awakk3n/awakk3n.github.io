@@ -373,7 +373,7 @@ test('audio: the file\'s comments and the other books\' links are untouched, and
   assert(/\r\n/.test(out) && !/[^\r]\n/.test(out), 'CRLF kept');
   const before = I.readAudio(crlf), after = I.readAudio(out);
   Object.keys(before).forEach(k => assert.strictEqual(after[k], before[k], k));
-  assert(out.startsWith(crlf.split('\r\n').slice(0, 14).join('\r\n')), 'header comment unchanged');
+  assert(out.startsWith(crlf.split('\r\nwindow.FIELD_AUDIO_LINKS[')[0].replace(/(\r\n)+$/, '')), 'header comment unchanged');
 });
 
 test('audio: invalid links are refused; removing a section removes its link; ignored for excluded sections', () => {
@@ -1042,6 +1042,66 @@ test('undo is refused unless the latest commit is an admin publish', () => {
   const tampered = JSON.parse(JSON.stringify(after.books)); tampered[0].title = 'Changed original';
   assert(!tryIt({ books: tampered }).ok && /original books differ/.test(tryIt({ books: tampered }).blocked.join()));
   assert(I.isAdminPublish('Admin: new topic "Google APM Prep" (1 new)\n\n+ book-4-ch-01 x\n\nPublished from the admin page.') && !I.isAdminPublish('Published from the admin page. Really not.'));
+});
+
+/* ================= the original books: order of chapters and audio links only ================= */
+const chapterIds = (books, id) => regularOf(books, id).map(c => c.id);
+const NO_LINKS = AUDIO.replace(/^window\.FIELD_AUDIO_LINKS\["[^\n]*\n/gm, '');     // these tests never depend on which chapters have links today
+const edit = (req, files) => I.planOriginalEdit(stateFor(realBooks, Object.assign({ 'assets/data/audio-links.js': NO_LINKS }, files || {})), req);
+const moveDown = id => { const ids = chapterIds(realBooks, id); return [ids[1], ids[0]].concat(ids.slice(2)); };
+
+test('original book: moving a chapter changes only its place; id, number, text file and the complete book stay', () => {
+  const p = edit({ topicId: 1, reorder: moveDown(1) });
+  assert(p.ok, p.blocked.join()); assert.strictEqual(p.report.reordered, true);
+  assert.deepStrictEqual(p.ops.map(o => o.path), ['books.json'], 'no chapter file is written or deleted');
+  const was = realBooks[0].chapters, now = JSON.parse(p.ops[0].content)[0].chapters;
+  assert.deepStrictEqual(now[0], was[0], 'the complete book stays first');
+  assert.deepStrictEqual([now[1], now[2]], [was[2], was[1]], 'the two chapters swapped, each exactly as it was');
+  assert.deepStrictEqual(now.slice(3), was.slice(3));
+  assert.deepStrictEqual(JSON.parse(p.ops[0].content).slice(1), realBooks.slice(1), 'the other books are untouched');
+});
+
+test('original book: an unchanged order writes nothing', () => {
+  const p = edit({ topicId: 3, reorder: chapterIds(realBooks, 3) });
+  assert(p.ok && !p.report.reordered && p.ops.length === 0);
+});
+
+test('original book: a link can be added, replaced and removed, and only the audio file changes', () => {
+  const id = chapterIds(realBooks, 2)[0], url = 'https://youtu.be/abcDEF12345';
+  const add = edit({ topicId: 2, audio: { [id]: url } });
+  assert(add.ok, add.blocked.join()); assert.deepStrictEqual(add.ops.map(o => o.path), ['assets/data/audio-links.js']);
+  assert.strictEqual(I.readAudio(add.ops[0].content)[id], url);
+  const files = { 'assets/data/audio-links.js': add.ops[0].content };
+  const gone = edit({ topicId: 2, removeAudio: [id] }, files);
+  assert(gone.ok, gone.blocked.join()); assert.strictEqual(I.readAudio(gone.ops[0].content)[id], undefined);
+  assert.deepStrictEqual(gone.report.audio.removed.map(a => a.id), [id]);
+  assert.strictEqual(edit({ topicId: 2, audio: { [id]: url } }, files).ops.length, 0, 'the same link again changes nothing');
+});
+
+test('original book: nothing but order and links is accepted', () => {
+  const id = chapterIds(realBooks, 1)[0];
+  [{ rename: { [id]: 'X' } }, { deleteSections: [id] }, { sources: [] }, { topicEdit: { title: 'X' } }, { removeSources: ['a'] }].forEach(extra => {
+    const p = edit(Object.assign({ topicId: 1 }, extra));
+    assert(!p.ok && p.ops.length === 0 && /only the order/i.test(p.blocked.join()), Object.keys(extra)[0]);
+  });
+  assert(!edit({ topicId: 1, reorder: ['book-2-ch-01'] }).ok, 'a chapter of another book cannot be moved in');
+  assert(!edit({ topicId: 1, reorder: [id, id] }).ok, 'listed twice');
+  assert(!edit({ topicId: 1, reorder: ['book-1-full-book'] }).ok, 'the complete book cannot be moved');
+  assert(!edit({ topicId: 1, audio: { 'book-2-ch-01': 'https://youtu.be/abcDEF12345' } }).ok);
+  assert(!edit({ topicId: 1, audio: { [id]: 'https://example.com/x' } }).ok);
+  assert(!I.planOriginalEdit({ books: [{ id: 4, title: 'T', managed: true, chapters: [] }] }, { topicId: 4 }).ok, 'topics made here use the import planner');
+});
+
+test('undo restores an original book\'s order and links, and says so', () => {
+  const id = chapterIds(realBooks, 1)[0], p = edit({ topicId: 1, reorder: moveDown(1), audio: { [id]: 'https://youtu.be/abcDEF12345' } });
+  assert(p.ok, p.blocked.join());
+  const after = I.applyOps(stateFor(realBooks, { 'assets/data/audio-links.js': NO_LINKS }).files, p.ops);
+  const u = I.planUndo({ head: { message: 'Admin: update\n\nPublished from the admin page.', parents: ['a'], books: p.books, retired: null, audio: after['assets/data/audio-links.js'] },
+    prev: { books: realBooks, retired: null, audio: NO_LINKS } });
+  assert(u.ok, u.blocked.join());
+  assert.deepStrictEqual(u.books, realBooks);
+  assert.deepStrictEqual(u.report.order.map(b => b.id), [1]);
+  assert.deepStrictEqual(u.report.audio.map(a => a.id), [id]);
 });
 
 console.log('\n' + passed + ' passed, ' + failed.length + ' failed' + (failed.length ? ': ' + failed.join('; ') : ''));

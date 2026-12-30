@@ -252,6 +252,7 @@
     var removing = Object.keys(S.removeFiles).filter(function (name) { return S.removeFiles[name] && !replaced[name]; });
     var audio = {}; Object.keys(S.audioEdits).forEach(function (id) { if (String(S.audioEdits[id]).trim()) audio[id] = String(S.audioEdits[id]).trim(); });
     var ids = function (m) { return Object.keys(m).filter(function (id) { return m[id]; }); };
+    if (!topic.managed) return I.planOriginalEdit(st, { topicId: topic.id, audio: audio, removeAudio: ids(S.removeAudio), reorder: S.order || undefined });
     return I.planImport(st, { topicId: topic.id, sources: sources, removeSources: removing, audio: audio, topicEdit: S.detailsEdit || undefined, deleteSections: ids(S.deleteSections), removeAudio: ids(S.removeAudio), rename: S.renames, reorder: S.order || undefined });
   }
 
@@ -270,7 +271,11 @@
   }
   function sec(id, label, title) { return h('section', { class: 'study-section admin-section', id: id, 'aria-labelledby': id + '-h' }, secHead(id, label, title)); }
   // the numbers shown in each section's label: sections the page is not showing do not take a number
-  function nos() { var withSections = !isNew() && !!topicObj(); return { topic: 1, files: 2, sections: withSections ? 3 : 0, publish: withSections ? 4 : 3, undo: withSections ? 5 : 4 }; }
+  function isOriginal() { var t = isNew() ? null : topicObj(); return !!t && !t.managed; }     // one of the three original books: order and audio links only
+  function nos() {
+    if (isOriginal()) return { topic: 1, files: 0, sections: 2, publish: 3, undo: 4 };
+    var withSections = !isNew() && !!topicObj(); return { topic: 1, files: 2, sections: withSections ? 3 : 0, publish: withSections ? 4 : 3, undo: withSections ? 5 : 4 };
+  }
   function kick(no, label) { return String(no).padStart(2, '0') + ' / ' + label; }
 
   /* ---- while the sign-in pop-up is open, the page you came from shows behind it (a same-site frame that cannot be clicked or focused) */
@@ -399,8 +404,7 @@
     var sel = h('select', { id: 'topic', onchange: function (e) { S.topicSel = e.target.value; resetTopicState(); rebuildAll(); renderTopic(); renderUploads(); renderSections(); refresh(); renderUndo(); } });
     S.snap.books.forEach(function (b) {
       var count = b.chapters.filter(function (c) { return c.kind !== 'full-book'; }).length;
-      sel.append(h('option', b.managed ? { value: String(b.id), selected: S.topicSel === String(b.id), text: b.title + ' (' + n(count, 'section') + ')' }
-        : { value: 'o' + b.id, disabled: true, text: b.title + ' — original book, cannot be changed here' }));
+      sel.append(h('option', { value: String(b.id), selected: S.topicSel === String(b.id), text: b.managed ? b.title + ' (' + n(count, 'section') + ')' : b.title + ' (original book)' }));
     });
     sel.append(h('option', { value: 'new', selected: isNew(), text: '+ Create a new topic' }));
     var pick = h('div', { class: 'practice-config' }, h('label', { for: 'topic', text: 'Topic' }), sel);
@@ -415,7 +419,7 @@
       return;
     }
     var topic = topicObj(); if (!topic) return;
-    box.append(h('div', { class: 'practice-layout' }, pick, detailsCard(topic)));
+    box.append(h('div', { class: 'practice-layout' }, pick, topic.managed ? detailsCard(topic) : originalCard()));
     var files = I.topicFiles(topic);
     if (!files.length) return;
     box.append(h('h3', { class: 'admin-subhead', text: 'Files in this topic' }));
@@ -428,6 +432,12 @@
             h('label', { class: 'admin-check' }, h('input', { type: 'checkbox', checked: !!S.removeFiles[f.name], 'aria-label': (f.emptied ? 'Forget ' : 'Remove all sections from ') + f.name, onchange: function (e) { S.removeFiles[f.name] = e.target.checked; refresh(); } }), h('span', { class: 'admin-small', text: f.emptied ? 'Forget this file' : 'Remove' }))));
       })))));
     [].forEach.call(box.querySelectorAll('.admin-table'), stackable);
+  }
+
+  function originalCard() {
+    return h('div', { class: 'practice-card admin-form', id: 'original-box' }, h('div', { class: 'practice-card-top' }, h('span', { class: 'section-kicker', text: 'ORIGINAL BOOK' })),
+      h('p', { text: 'You can change the order of its chapters and their YouTube links below. Nothing in it can be added, renamed or deleted.' }),
+      S.uploads.length ? h('p', { class: 'admin-small admin-muted', text: n(S.uploads.length, 'uploaded file') + ' kept for later: choose a topic you made here to publish.' }) : null);
   }
 
   // title, tagline and description of the topic: always open; delete is one click away
@@ -467,6 +477,8 @@
 
   function renderUploads() {
     var box = R.uploads; box.replaceChildren(); rowRefs = []; orderRefs = [];
+    box.hidden = isOriginal();
+    if (box.hidden) return;
     box.append(secHead('panel-files', kick(nos().files, 'FILES'), 'Add files'));
     var input = h('input', { type: 'file', id: 'file-input', multiple: true, accept: '.md,.markdown,.txt,text/markdown,text/plain', onchange: function (e) { addFiles(e.target.files); e.target.value = ''; } });
     input.hidden = true;
@@ -630,33 +642,35 @@
     var topic = topicObj();
     if (isNew() || !topic) { box.hidden = true; return; }
     box.hidden = false;
+    var own = !!topic.managed, noun = own ? 'section' : 'chapter';
     var regular = regularOf(topic), byId = {}, now = I.readAudio(S.snap.files['assets/data/audio-links.js'] || '');
     regular.forEach(function (c) { byId[c.id] = c; });
-    box.append(secHead('panel-sections', kick(nos().sections, 'SECTIONS'), 'Sections on the site'));
+    box.append(secHead('panel-sections', kick(nos().sections, own ? 'SECTIONS' : 'CHAPTERS'), own ? 'Sections on the site' : 'Chapters on the site'));
     if (!regular.length) { box.append(h('p', { class: 'admin-muted', text: 'No sections yet.' })); return; }
+    if (!own) box.append(h('p', { class: 'admin-small admin-muted', id: 'original-note', text: 'A chapter keeps its number when you move it, because the text refers to chapters by number. The complete book keeps its original order.' }));
     var order = siteOrder(topic);
     var rows = order.map(function (id, i) {
       var c = byId[id], gone = !!S.deleteSections[id];
       var tr = h('tr', { class: gone ? 'left-out' : '', 'data-section': id });
-      tr.append(h('td', { class: 'num', text: String(i + 1).padStart(2, '0') }),
-        h('td', { class: 'col-title' }, h('input', { type: 'text', value: S.renames[id] != null ? S.renames[id] : c.title, maxLength: 200, 'aria-label': 'Title of the section ' + c.title,
+      tr.append(h('td', { class: 'num', text: own ? String(i + 1).padStart(2, '0') : c.label }),
+        h('td', { class: 'col-title' }, own ? h('input', { type: 'text', value: S.renames[id] != null ? S.renames[id] : c.title, maxLength: 200, 'aria-label': 'Title of the section ' + c.title,
           onchange: function (e) {
             var v = e.target.value.trim();
             if (!v || v === c.title) { delete S.renames[id]; e.target.value = c.title; } else S.renames[id] = v;
             refresh();
-          } })),
+          } }) : h('span', { text: c.title })),
         h('td', {}, h('div', { class: 'admin-moves' }, h('button', { class: 'reader-tool', type: 'button', 'data-move': id + ':-1', disabled: i === 0, 'aria-label': 'Move ' + c.title + ' up', text: '▲', onclick: function () { moveSection(topic, id, -1); } }),
           h('button', { class: 'reader-tool', type: 'button', 'data-move': id + ':1', disabled: i === order.length - 1, 'aria-label': 'Move ' + c.title + ' down', text: '▼', onclick: function () { moveSection(topic, id, 1); } }))),
         h('td', { class: 'col-audio' }, h('input', { type: 'url', value: S.audioEdits[id] != null ? S.audioEdits[id] : (now[id] || ''), placeholder: 'https://youtu.be/…', 'aria-label': 'YouTube link for ' + c.title,
           oninput: function (e) { S.audioEdits[id] = e.target.value; }, onchange: refresh })),
-        h('td', {}, now[id] ? h('input', { type: 'checkbox', checked: !!S.removeAudio[id], 'aria-label': 'Remove the link of ' + c.title, onchange: function (e) { S.removeAudio[id] = e.target.checked; refresh(); } }) : h('span', { class: 'admin-muted admin-small', text: 'none' })),
-        h('td', {}, h('input', { type: 'checkbox', checked: gone, 'aria-label': 'Delete the section ' + c.title, onchange: function (e) { S.deleteSections[id] = e.target.checked; tr.classList.toggle('left-out', e.target.checked); refresh(); } })),
+        h('td', {}, now[id] ? h('input', { type: 'checkbox', checked: !!S.removeAudio[id], 'aria-label': 'Remove the link of ' + c.title, onchange: function (e) { S.removeAudio[id] = e.target.checked; refresh(); } }) : h('span', { class: 'admin-muted admin-small', text: 'none' })));
+      if (own) tr.append(h('td', {}, h('input', { type: 'checkbox', checked: gone, 'aria-label': 'Delete the section ' + c.title, onchange: function (e) { S.deleteSections[id] = e.target.checked; tr.classList.toggle('left-out', e.target.checked); refresh(); } })),
         h('td', {}, h('button', { class: 'reader-tool', type: 'button', 'aria-label': 'Preview ' + c.title, text: 'Preview', onclick: function () { openPreview(S.renames[id] || c.title, S.snap.files[c.file]); } })));
       return tr;
     });
     box.append(h('div', { class: 'admin-table-wrap', id: 'sections-box' }, stackable(h('table', { class: 'admin-table' },
-      h('caption', { class: 'admin-small admin-muted', text: n(regular.length, 'section') }),
-      h('thead', {}, h('tr', {}, h('th', { class: 'num', text: 'No.' }), h('th', { text: 'Title' }), h('th', { text: 'Move' }), h('th', { text: 'YouTube link' }), h('th', { text: 'Remove link' }), h('th', { text: 'Delete' }), h('th', { text: 'Preview' }))),
+      h('caption', { class: 'admin-small admin-muted', text: n(regular.length, noun) }),
+      h('thead', {}, h('tr', {}, h('th', { class: 'num', text: 'No.' }), h('th', { text: 'Title' }), h('th', { text: 'Move' }), h('th', { text: 'YouTube link' }), h('th', { text: 'Remove link' }), own ? h('th', { text: 'Delete' }) : null, own ? h('th', { text: 'Preview' }) : null)),
       h('tbody', {}, rows)))));
     if (S.order) box.append(h('div', { class: 'admin-actions' }, h('button', { class: 'reader-tool', type: 'button', id: 'reset-order', text: 'Reset the order', onclick: function () { S.order = null; renderSections(); refresh(); } })));
   }
@@ -757,7 +771,7 @@
   function startPublish(plan, ops, opts) {
     var base = '/repos/' + S.repo + '/git', branchPath = S.branch.split('/').map(encodeURIComponent).join('/'), kind = plan.kind || 'normal';
     var pub = S.pub = { kind: kind, steps: [{ label: 'Check that nobody changed the branch since you loaded it', state: 'todo' }, { label: 'Prepare the commit (' + n(ops.length, 'file change') + ')', state: 'todo' }, { label: 'Save it to ' + S.branch + ' (not forced)', state: 'todo' }],
-      sha: '', parent: S.snap.commit, error: '', pushed: false, build: { state: 'idle' }, topicId: kind === 'normal' ? (plan.newTopic ? plan.topic.id : (topicObj() || {}).id) : null, ambiguous: false };
+      sha: '', parent: S.snap.commit, error: '', pushed: false, build: { state: 'idle' }, topicId: kind === 'normal' || kind === 'original' ? (plan.newTopic ? plan.topic.id : (topicObj() || {}).id) : null, ambiguous: false };
     S.stage = 'publishing'; render(); say('Publishing…');
     function step(i, state) { pub.steps[i].state = state; renderPublish(); }
     var stale = false;
@@ -917,6 +931,7 @@
     card.append(h('div', { class: 'admin-box admin-box-warn', id: 'undo-plan' }, h('strong', { text: 'Undoing it will' }),
       list('Remove these topics', rep.topicsAdded, function (x) { return x.title + ' (topic ' + x.id + ')'; }), list('Bring these topics back', rep.topicsRemoved, function (x) { return x.title + ' (topic ' + x.id + ')'; }),
       list('Remove these sections', rep.sectionsAdded, function (x) { return x.title + ' (' + x.id + ', ' + x.topic + ')'; }), list('Bring these sections back', rep.sectionsRemoved, function (x) { return x.title + ' (' + x.id + ', ' + x.topic + ')'; }),
+      list('Restore the earlier chapter order of', rep.order, function (x) { return x.title; }), list('Restore audio links', rep.audio, function (x) { return x.title + (x.to ? ' → ' + x.to : ': no link'); }),
       list('Restore earlier titles', rep.renamed, function (x) { return '"' + x.from + '" → "' + x.to + '"'; }), list('Restore topic details', rep.details, function (x) { return x.topic + ': ' + x.field + ' → "' + x.to + '"'; }),
       h('p', { class: 'admin-small', text: 'It adds a new commit; nothing is erased. Numbers already used are not given out again.' })));
     var ok = h('input', { type: 'checkbox', id: 'ok-undo' }), go = h('button', { class: 'button button-bright', type: 'button', id: 'undo-go', disabled: true, text: 'Undo this publish', onclick: function () { startPublish(plan, plan.ops, { baseTree: u.prevTree, subject: subject, undoOf: snap.commit }); } });
@@ -932,10 +947,10 @@
     }).then(function (tree) {
       tree.tree.forEach(function (e) { if (e.type === 'blob') shaOf[e.path] = e.sha; });
       function get(p) { return shaOf[p] == null ? Promise.resolve(null) : api('GET', base + '/blobs/' + shaOf[p], null, true); }
-      return Promise.all([get('books.json'), get(I.RETIRED_PATH)]);
+      return Promise.all([get('books.json'), get(I.RETIRED_PATH), get('assets/data/audio-links.js')]);
     }).then(function (got) {
       if (got[0] == null) throw new Error('The previous version has no books.json.');
-      var plan = I.planUndo({ head: { message: snap.headMessage, parents: snap.parents, books: snap.books, retired: snap.files[I.RETIRED_PATH] == null ? null : snap.files[I.RETIRED_PATH] }, prev: { books: JSON.parse(got[0]), retired: got[1] } });
+      var plan = I.planUndo({ head: { message: snap.headMessage, parents: snap.parents, books: snap.books, retired: snap.files[I.RETIRED_PATH] == null ? null : snap.files[I.RETIRED_PATH], audio: snap.files['assets/data/audio-links.js'] }, prev: { books: JSON.parse(got[0]), retired: got[1], audio: got[2] } });
       S.undo = { plan: plan, prevTree: prevTree }; renderUndo();
     }).catch(function (e) { S.undo = { error: explain(e) }; renderUndo(); });
   }

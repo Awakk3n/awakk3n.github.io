@@ -96,6 +96,34 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
     check(page.context().pages().length === 1, 'the logo goes to the home page in the same tab');
   }
 
+  /* ============ an original book: change the order and a link, publish, undo ============ */
+  {
+    const s = await newSession(browser), { page, gh } = s;
+    await signIn(s);
+    const orig = () => JSON.parse(gh.headFiles()['books.json'])[0].chapters.filter(c => c.kind !== 'full-book');
+    const links = () => gh.headFiles()['assets/data/audio-links.js'], before = orig(), linksBefore = links(), books0 = gh.headFiles()['books.json'];
+    await page.selectOption('#topic', '1'); await page.waitForSelector('#original-box');
+    check(await page.locator('#panel-files').isHidden() && await page.locator('#delete-topic, #td-title').count() === 0, 'an original book offers no upload, no details to edit and no delete');
+    const widths = await page.locator('#sections-box table').evaluate(t => [t.tHead.rows[0].cells.length].concat([...t.tBodies[0].rows].map(r => r.childNodes.length)));
+    check(widths.every(w => w === widths[0]), 'every row has exactly the cells the headings name, with no stray text');
+    check(await page.locator('#sections-box tbody input[type=text]').count() === 0 && await page.locator('[aria-label^="Delete the section"]').count() === 0, 'its chapters cannot be renamed or deleted');
+    const headings = await page.locator('main h2:visible').allTextContents(), kickers = await page.locator('main .study-section-heading:visible .section-kicker').allTextContents();
+    check(headings.join('|') === 'Choose a topic.|Chapters on the site.|Check and publish.|Undo last publish.' && kickers.join('|') === '01 / TOPIC|02 / CHAPTERS|03 / PUBLISH|04 / UNDO', 'the parts are numbered without a gap (' + kickers.join(', ') + ')');
+    await page.click('[data-move="' + before[0].id + ':1"]');
+    check(await text(page, '#sections-box tbody tr:first-child td:first-child') === before[1].label, 'a moved chapter keeps its number');
+    await page.fill('[aria-label="YouTube link for ' + before[2].title + '"]', 'https://youtu.be/ZZZZZZZZZZZ'); await page.press('[aria-label="YouTube link for ' + before[2].title + '"]', 'Tab');
+    await publishNow(page); await waitBuild(page, /deployed/);
+    check(orig()[0].id === before[1].id && orig()[1].id === before[0].id && /ZZZZZZZZZZZ/.test(links()), 'publishing changes the order and the link');
+    const byId = list => JSON.stringify(list.slice().sort((a, b) => a.id < b.id ? -1 : 1));
+    check(byId(orig()) === byId(before), 'every chapter entry is otherwise exactly as it was');
+    await page.click('#again'); await page.waitForSelector('#undo-check'); await page.click('#undo-check'); await page.waitForSelector('#undo-plan');
+    check(/chapter order/.test(await text(page, '#undo-plan')) && /audio links/.test(await text(page, '#undo-plan')), 'undo lists the order and the link it will restore');
+    await page.check('#ok-undo'); await page.click('#undo-go'); await waitBuild(page, /deployed/);
+    check(gh.headFiles()['books.json'] === books0 && links() === linksBefore, 'undo puts both back exactly');
+    check(s.errors.length === 0, 'original books: no unexpected console errors' + (s.errors.length ? ': ' + s.errors.join(' | ') : ''));
+    await s.ctx.close();
+  }
+
   /* ============ Admin opens over the current page without leaving it ============ */
   {
     const s = await newSession(browser), { page } = s;
@@ -156,7 +184,7 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
     check(!s.requests.some(r => !r.framed && /\/(books\.json|assets\/data\/audio-links\.js|chapters\/|resources\/)/.test(r.url.replace(base, '/'))), 'repository files were read from GitHub at the commit, not from the live website');
     check(gh.log.some(r => /\/git\/trees\//.test(r.path)) && gh.log.some(r => /\/git\/blobs\//.test(r.path)), 'it read the commit\'s tree and files through the git API');
     const opts = await page.locator('#topic option').evaluateAll(os => os.map(o => ({ v: o.value, d: o.disabled, t: o.textContent })));
-    check(opts.filter(o => o.d).length === 3 && opts.filter(o => o.d).every(o => /original book/.test(o.t)), 'the three original books are listed but cannot be selected');
+    check(opts.filter(o => /\(original book\)$/.test(o.t) && !o.d).length === 3, 'the three original books are listed, for order and audio links only');
     check(opts.some(o => o.v === 'new'), 'there is a "create a new topic" choice');
 
     /* ---- a new topic must come with its first file ---- */
@@ -488,7 +516,7 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
     await page.goto(base + '/admin.html?poll=80'); await page.click('#practice'); await page.waitForSelector('#topic');
     check(s.apiCalls === 0 && s.requests.every(r => r.url.startsWith(base)), 'practice mode makes no request to GitHub at all');
     check(/PRACTICE MODE/.test(await text(page, '.admin-practice')), 'a banner says it is practice mode');
-    check(await page.locator('#topic option[disabled]').count() === 3, 'the same rules apply: the original books cannot be chosen');
+    check(await page.locator('#topic option', { hasText: '(original book)' }).count() === 3, 'the same rules apply to the original books');
     await page.selectOption('#topic', 'new'); await page.fill('#nt-title', 'Practice topic'); await page.press('#nt-title', 'Tab');
     await upload(page, 'p.md', '# One\n\nText one.\n\n# Two\n\nText two.\n');
     await page.check('#ok-public'); await page.click('#publish'); await waitBuild(page, /deployed/);
