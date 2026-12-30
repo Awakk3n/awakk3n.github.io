@@ -10,7 +10,8 @@
    Rules this file enforces (see the tests):
    - Text is never dropped silently. Everything in a file ends up in a section or in `unpublished`, and a check proves it.
    - Section ids (book-N-ch-NN) are permanent: matched by heading on re-upload, never renumbered, never reused (topic.nextSection).
-   - Only topics created by the admin (managed: true) can be changed. The original three books are refused.
+   - Only topics created by the admin (managed: true) can be changed freely. In the original three books only the order of chapters
+     and their audio links can change (planOriginalEdit); nothing in them can be added, renamed, rewritten or deleted.
    - Audio: a filled link adds or replaces; an empty one changes nothing.
    Nothing here touches the network or the disk: it takes files in and gives files out. */
 (function (root, factory) {
@@ -911,11 +912,12 @@
   function isAdminPublish(message) { return /(?:^|\n)Published from the admin page\.\s*$/.test(String(message || '')); }
   function isAdminUndo(message) { return /(?:^|\n)Undone from the admin page\.\s*$/.test(String(message || '')); }
 
-  // input: { head: {message, parents:[sha], books, retired}, prev: {books, retired} }   (retired = the text of retired-topics.json or null)
+  // input: { head: {message, parents:[sha], books, retired, audio?}, prev: {books, retired, audio?} }   (retired and audio = the text of
+  // retired-topics.json and audio-links.js, or null)
   // The undo commit is the PREVIOUS commit's files, except books.json and retired-topics.json, which are patched so that no topic number
   // and no section number is ever given out twice.
   function planUndo(input) {
-    var plan = { ok: true, kind: 'undo', blocked: [], warnings: [], books: null, ops: [], report: { topicsAdded: [], topicsRemoved: [], sectionsAdded: [], sectionsRemoved: [], renamed: [], details: [] } };
+    var plan = { ok: true, kind: 'undo', blocked: [], warnings: [], books: null, ops: [], report: { topicsAdded: [], topicsRemoved: [], sectionsAdded: [], sectionsRemoved: [], renamed: [], details: [], order: [], audio: [] } };
     function block(m) { plan.ok = false; plan.blocked.push(m); }
     var head = input.head, prev = input.prev;
     if (isAdminUndo(head.message)) block('The latest commit is already an undo. It cannot be undone again here. Upload the file again instead.');
@@ -925,7 +927,9 @@
     var A = clone(head.books), B = clone(prev.books);
     function byId(books) { var m = {}; books.forEach(function (b) { m[b.id] = b; }); return m; }
     var ha = byId(A), pb = byId(B);
-    if (JSON.stringify(A.filter(function (b) { return !b.managed; })) !== JSON.stringify(B.filter(function (b) { return !b.managed; }))) { block('The original books differ between the two commits. Refusing to undo.'); return plan; }
+    // the admin page can move chapters of the original books and do nothing else to them, so that is the only difference accepted
+    function unordered(books) { return JSON.stringify(books.filter(function (b) { return !b.managed; }).map(function (b) { return Object.assign({}, b, { chapters: b.chapters.slice().sort(function (x, y) { return x.id < y.id ? -1 : x.id > y.id ? 1 : 0; }) }); })); }
+    if (unordered(A) !== unordered(B)) { block('The original books differ between the two commits. Refusing to undo.'); return plan; }
     var retired = readRetired(head.retired).concat(readRetired(prev.retired));
     A.forEach(function (b) { if (b.managed && !pb[b.id]) { plan.report.topicsAdded.push({ id: b.id, title: b.title }); retired.push(b.id); } });
     B.forEach(function (b) {
@@ -938,11 +942,74 @@
       b.chapters.forEach(function (c) { if (c.kind !== 'full-book' && !inA[c.id]) plan.report.sectionsRemoved.push({ id: c.id, title: c.title, topic: b.title }); });
       ['title', 'tagline', 'description'].forEach(function (k) { if (String(a[k] || '') !== String(b[k] || '')) plan.report.details.push({ topic: b.title, field: k, from: a[k] || '', to: b[k] || '' }); });
     });
+    function chapterIds(b) { return b.chapters.filter(function (c) { return c.kind !== 'full-book'; }).map(function (c) { return c.id; }); }
+    var titleOf = {};
+    B.concat(A).forEach(function (b) { b.chapters.forEach(function (c) { titleOf[c.id] = c.title; }); });
+    B.forEach(function (b) {
+      if (!ha[b.id]) return;
+      var was = chapterIds(b), now = chapterIds(ha[b.id]);
+      if (was.filter(function (id) { return now.indexOf(id) >= 0; }).join() !== now.filter(function (id) { return was.indexOf(id) >= 0; }).join()) plan.report.order.push({ id: b.id, title: b.title });
+    });
+    var linksWas = readAudio(prev.audio || ''), linksNow = readAudio(head.audio || '');
+    Object.keys(Object.assign({}, linksWas, linksNow)).forEach(function (id) { if (linksWas[id] !== linksNow[id]) plan.report.audio.push({ id: id, title: titleOf[id] || id, to: linksWas[id] || '' }); });
     var present = {}; B.forEach(function (b) { present[b.id] = true; });
     retired = retired.filter(function (id) { return !present[id]; });
     plan.books = B; plan.retired = readRetired(serializeRetired(retired));
     plan.ops.push({ path: BOOKS_PATH, content: serializeBooks(B) });
     if (plan.retired.length || head.retired != null || prev.retired != null) plan.ops.push({ path: RETIRED_PATH, content: serializeRetired(plan.retired) });
+    return plan;
+  }
+
+  /* ------------------------------------------------------------------ 6. the original books: order of chapters and audio links */
+  // Their text refers to chapters by number ("5.1", "PART 5", "C04"), so a chapter keeps its id, number and text when it moves; only its
+  // place in the list changes. The hand-made complete book is not touched. Request: { topicId, reorder?: [id], audio?: {id: url}, removeAudio?: [id] }
+  function planOriginalEdit(state, req) {
+    var plan = { ok: true, kind: 'original', topicId: req.topicId, blocked: [], warnings: [], books: null, ops: [], sources: [], report: emptyReport() };
+    function block(m) { plan.ok = false; plan.blocked.push(m); }
+    var books = clone(state.books), book = books.filter(function (b) { return String(b.id) === String(req.topicId); })[0];
+    if (!book) { block('There is no topic with id ' + req.topicId + '.'); return plan; }
+    if (book.managed) { block('"' + book.title + '" is not one of the original books.'); return plan; }
+    var other = Object.keys(req).filter(function (k) { return req[k] !== undefined && ['topicId', 'reorder', 'audio', 'removeAudio'].indexOf(k) < 0; });
+    if (other.length) { block('In an original book only the order of chapters and their audio links can be changed.'); return plan; }
+
+    var byId = {}, before = [];
+    book.chapters.forEach(function (c) { if (c.kind !== 'full-book') { byId[c.id] = c; before.push(c.id); } });
+    function known(id) { return Object.prototype.hasOwnProperty.call(byId, id); }
+
+    // the listed chapters swap places among the places they already occupy
+    var want = req.reorder || [], seen = {};
+    want.forEach(function (id) { if (!known(id)) block('There is no chapter ' + id + ' to move.'); if (seen[id]) block(id + ' is listed twice in the new order.'); seen[id] = true; });
+    if (!plan.ok) return plan;
+    var next = 0;
+    book.chapters = book.chapters.map(function (c) { return seen[c.id] ? byId[want[next++]] : c; });
+    var after = book.chapters.filter(function (c) { return c.kind !== 'full-book'; });
+    plan.report.reordered = before.join() !== after.map(function (c) { return c.id; }).join();
+    plan.report.order = after.map(function (c) { return { id: c.id, label: c.label, title: c.title }; });
+
+    var audioText = (state.files || {})[AUDIO_PATH], current = audioText != null ? readAudio(audioText) : {}, set = {}, remove = [];
+    Object.keys(req.audio || {}).forEach(function (id) {
+      var u = String(req.audio[id] == null ? '' : req.audio[id]).trim();
+      if (!u) return;                                                     // an empty box changes nothing
+      if (!known(id)) { block('Audio was given for ' + id + ', which is not a chapter of this book.'); return; }
+      var yt = parseYouTube(u);
+      if (!yt) { block('The audio link for "' + byId[id].title + '" is not a YouTube link: ' + u); return; }
+      if (current[id] === yt.url) return;
+      (current[id] ? plan.report.audio.replaced : plan.report.audio.added).push({ id: id, title: byId[id].title, url: yt.url });
+      set[id] = yt.url;
+    });
+    (req.removeAudio || []).forEach(function (id) {
+      if (!known(id)) { block('There is no chapter ' + id + ' to take a link from.'); return; }
+      if (set[id]) { block('The audio link of "' + byId[id].title + '" was both replaced and removed. Choose one.'); return; }
+      if (current[id] === undefined) { plan.warnings.push({ code: 'no-link-to-remove', message: 'The chapter "' + byId[id].title + '" has no audio link to remove.' }); return; }
+      remove.push(id); plan.report.audio.removed.push({ id: id, title: byId[id].title, url: current[id] });
+    });
+    var audioChanged = Object.keys(set).length || remove.length;
+    if (audioChanged && audioText == null) block('assets/data/audio-links.js is needed to change audio links but was not provided.');
+    if (!plan.ok) return plan;
+
+    plan.books = books;
+    if (audioChanged) plan.ops.push({ path: AUDIO_PATH, content: updateAudioLinks(audioText, { set: set, remove: remove }) });
+    if (plan.report.reordered) plan.ops.push({ path: BOOKS_PATH, content: serializeBooks(books) });
     return plan;
   }
 
@@ -963,7 +1030,7 @@
 
   return {
     MAX_SECTION_ID: MAX_SECTION_ID,
-    planDeleteTopic: planDeleteTopic, planUndo: planUndo, isAdminPublish: isAdminPublish, isAdminUndo: isAdminUndo, readRetired: readRetired, serializeRetired: serializeRetired, RETIRED_PATH: RETIRED_PATH,
+    planOriginalEdit: planOriginalEdit, planDeleteTopic: planDeleteTopic, planUndo: planUndo, isAdminPublish: isAdminPublish, isAdminUndo: isAdminUndo, readRetired: readRetired, serializeRetired: serializeRetired, RETIRED_PATH: RETIRED_PATH,
     suggestLevel: suggestLevel, topicFiles: topicFiles, suggestReplaces: suggestReplaces, rememberedEdits: rememberedEdits, planNewTopic: planNewTopic,
     splitMarkdown: splitMarkdown, renameDraft: renameDraft, excludeDraft: excludeDraft, mergeDrafts: mergeDrafts,
     checkTerms: checkTerms, glossarySlugs: glossarySlugs,

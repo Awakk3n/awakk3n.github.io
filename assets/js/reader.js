@@ -37,11 +37,11 @@
   var shownPercent = -1;
   var shownDone = null;
   var progressQueued = false;
-  var fullBookLoading = false;
+  var contentLoading = true;           // until the text is on the page it is short, and any scroll would look like reaching the end
 
   function updateProgress() {
     progressQueued = false;
-    if (!chapter || fullBookLoading) return;
+    if (!chapter || contentLoading) return;
     var scrollable = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
     var current = Math.min(1, Math.max(0, window.scrollY / scrollable));
     while (depthSent < DEPTH_MARKS.length && current * 100 >= DEPTH_MARKS[depthSent]) trackChapter('read_progress', { percent_scrolled: DEPTH_MARKS[depthSent++] });   // GA4 has a built-in field for percent_scrolled
@@ -55,13 +55,16 @@
       progressBar.style.transform = 'scaleX(' + value + ')';
       progressLabel.textContent = percent + '%';
     }
+    paintDoneButton();
+  }
+
+  function paintDoneButton() {
     var done = F.isRead(chapter.id);
-    if (done !== shownDone) {
-      shownDone = done;
-      doneButton.classList.toggle('done', done);
-      doneButton.setAttribute('aria-pressed', done ? 'true' : 'false');
-      doneButton.innerHTML = done ? '<span aria-hidden="true">✓</span><span>Read</span>' : '<span aria-hidden="true">○</span><span>Unread</span>';
-    }
+    if (done === shownDone) return;
+    shownDone = done;
+    doneButton.classList.toggle('done', done);
+    doneButton.setAttribute('aria-pressed', done ? 'true' : 'false');
+    doneButton.innerHTML = done ? '<span aria-hidden="true">✓</span><span>Read</span>' : '<span aria-hidden="true">○</span><span>Unread</span>';
   }
 
   /* Analytics: seconds each section spends in front of the reader, the nearest thing to an attention map without recording anyone.
@@ -72,7 +75,7 @@
   var sectionSeconds = Object.create(null), sectionNow = '', touched = Date.now();
 
   function sectionAtReadingLine() {
-    if (!chapter || fullBookLoading) return '';
+    if (!chapter || contentLoading) return '';
     var line = window.innerHeight * READING_LINE, box = content.getBoundingClientRect();
     if (box.top > line || box.bottom < line) return '';
     var low = 0, high = sectionHeadings.length - 1, at = -1;
@@ -296,6 +299,7 @@
 
   function finishRender(html) {
     content.innerHTML = html;
+    contentLoading = false;
     prepareContentLinks();
     prepareContentStructure();
     offerResume();
@@ -344,6 +348,7 @@
           pre.textContent = normalizeMarkdown(raw);
           content.innerHTML = '';
           content.appendChild(pre);
+          contentLoading = false;
           makeOutline();
           updateProgress();
           var error = F.$('#content-error');
@@ -365,7 +370,7 @@
     var parts = Array.isArray(chapter.contentParts) ? chapter.contentParts : [];
     if (!parts.length) { loadFullBookMarkdown(); return; }
 
-    fullBookLoading = true;
+    contentLoading = true;
     content.innerHTML = '<p>Loading the complete book…</p>';
     outline.innerHTML = '<span class="outline-placeholder">Preparing the book outline…</span>';
 
@@ -386,7 +391,7 @@
     }
 
     function finalize() {
-      fullBookLoading = false;
+      contentLoading = false;
       prepareContentLinks();
       prepareContentStructure();
       offerResume();
@@ -406,7 +411,6 @@
     loadScript(chapter.contentFile || parts[0], function () {
       var html = window.FIELD_CHAPTER_HTML && window.FIELD_CHAPTER_HTML[chapter.id];
       if (typeof html !== 'string') {
-        fullBookLoading = false;
         loadFullBookMarkdown();
         return;
       }
@@ -494,7 +498,6 @@
       }
       requestMoreChunks();
     }, function () {
-      fullBookLoading = false;
       loadFullBookMarkdown();
     });
   }
@@ -609,7 +612,7 @@
   }
 
   function loadFullBookMarkdown() {
-    fullBookLoading = true;
+    contentLoading = true;
     content.innerHTML = '<p>Loading the complete book…</p>';
     outline.innerHTML = '<span class="outline-placeholder">Preparing the book outline…</span>';
     var markdownPromise = fetch(chapter.file).then(function (response) {
@@ -626,7 +629,7 @@
 
       function renderNextChunk() {
         if (index >= chunks.length) {
-          fullBookLoading = false;
+          contentLoading = false;
           prepareContentLinks();
           prepareContentStructure();
           offerResume();
@@ -645,7 +648,6 @@
       }
       renderNextChunk();
     }).catch(function () {
-      fullBookLoading = false;
       F.trackError('full book did not load: ' + chapter.id);
       var error = F.$('#content-error');
       error.hidden = false;
@@ -729,6 +731,8 @@
     });
   }
 
+  function showHero() { F.$('.reader-chapter-hero-inner').removeAttribute('data-pending'); }
+
   F.loadBooks().then(function (loadedBooks) {
     books = loadedBooks;
     chapters = F.allChapters(books);
@@ -736,6 +740,7 @@
     if (!chapter) {
       document.title = 'Chapter not found — The Product Field';
       F.trackError('chapter not found: ' + String(id).slice(0, 60));
+      showHero();
       F.$('#reader-title').textContent = 'Chapter not found';
       F.$('#reader-title-small').textContent = 'Chapter unavailable';
       F.$('#reader-byline').textContent = '';
@@ -779,6 +784,8 @@
     F.$('#crumb-chapter').textContent = chapter.title;
     F.$('#back-to-book').href = 'book.html?b=' + book.id;
     setBookmarkState();
+    paintDoneButton();
+    showHero();
     setupNotes();
     jumpLinks();
     F.loadAudio().then(function (mapping) { audio = mapping || {}; makeAudio(); });
@@ -786,6 +793,7 @@
     loadChapterContent();
   }).catch(function () {
     F.trackError('library did not load');
+    showHero();
     F.$('#reader-title').textContent = 'The library could not be loaded';
     content.innerHTML = '<p>Reload the page. If this is a manually edited copy, rebuild its local data with <code>python scripts/build_site_data.py</code>.</p>';
   });
