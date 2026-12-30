@@ -8,7 +8,10 @@ const read = f => fs.readFileSync(path.join(root, f), 'utf8');
 const allBooks = JSON.parse(read('books.json'));
 const realBooks = allBooks.filter(b => !b.managed);        // the original books only: tests never depend on topics added later
 const RESOURCES = read('assets/data/resource-data.js');
-const AUDIO = read('assets/data/audio-links.js'), GLOSSARY = read('resources/04_glossary.md');
+// Audio links of topics added later are dropped for the same reason: a new test topic reuses their section ids.
+const originalIds = new Set(realBooks.map(b => b.id));
+const AUDIO = read('assets/data/audio-links.js').replace(/^window\.FIELD_AUDIO_LINKS\["book-(\d+)-[^\n]*\n/gm, (line, id) => originalIds.has(Number(id)) ? line : '');
+const GLOSSARY = read('resources/04_glossary.md');
 const gloss = I.glossarySlugs(GLOSSARY);
 
 let passed = 0; const failed = [];

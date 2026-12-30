@@ -13,6 +13,8 @@ function liveFiles() {          // the real site's files, as a repository snapsh
   const files = {}; ['assets/data/audio-links.js', 'resources/04_glossary.md', 'assets/data/resource-data.js'].forEach(p => { files[p] = read(p); });
   // only the three original books: topics added later on the real site must not change what these tests expect
   const originals = JSON.parse(read('books.json')).filter(b => !b.managed); files['books.json'] = JSON.stringify(originals, null, 2) + '\n';
+  const originalIds = new Set(originals.map(b => b.id));          // and their audio links would collide with the test topic's section ids
+  files['assets/data/audio-links.js'] = files['assets/data/audio-links.js'].replace(/^window\.FIELD_AUDIO_LINKS\["book-(\d+)-[^\n]*\n/gm, (line, id) => originalIds.has(Number(id)) ? line : '');
   originals.forEach(b => b.chapters.forEach(c => { if (c.kind !== 'full-book') { files[c.file] = ''; if (c.contentFile) files[c.contentFile] = ''; } }));
   return files;
 }
