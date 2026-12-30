@@ -1104,30 +1104,30 @@
         "contentFile": "chapters/b4-00-complete-book.content.js"
       },
       {
-        "id": "book-4-ch-01",
+        "id": "book-4-ch-02",
         "num": 1,
         "label": "01",
-        "title": "Product Design: 80 Solved Examples",
-        "file": "chapters/b4-01-product-design-80-solved-examples.md",
-        "words": 106179,
-        "readUrl": "read.html?chapter=book-4-ch-01",
-        "contentFile": "chapters/b4-01-product-design-80-solved-examples.content.js",
-        "sourceFile": "Product Design 80 Solved Examples – Product Design 80 Examples (rebuilt Dec 28).md",
-        "sourceHeadings": [
-          "(whole file)"
-        ],
-        "titleEdited": true
-      },
-      {
-        "id": "book-4-ch-02",
-        "num": 2,
-        "label": "02",
         "title": "Product Design: The Nine Gates",
         "file": "chapters/b4-02-product-design-the-nine-gates.md",
         "words": 139128,
         "readUrl": "read.html?chapter=book-4-ch-02",
         "contentFile": "chapters/b4-02-product-design-the-nine-gates.content.js",
         "sourceFile": "Product Design Detailed br – The Nine Gates, Taught 80 Examples (rebuilt Dec 28).md",
+        "sourceHeadings": [
+          "(whole file)"
+        ],
+        "titleEdited": true
+      },
+      {
+        "id": "book-4-ch-01",
+        "num": 2,
+        "label": "02",
+        "title": "Product Design: 80 Solved Examples",
+        "file": "chapters/b4-01-product-design-80-solved-examples.md",
+        "words": 106179,
+        "readUrl": "read.html?chapter=book-4-ch-01",
+        "contentFile": "chapters/b4-01-product-design-80-solved-examples.content.js",
+        "sourceFile": "Product Design 80 Solved Examples – Product Design 80 Examples (rebuilt Dec 28).md",
         "sourceHeadings": [
           "(whole file)"
         ],

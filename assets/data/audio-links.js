@@ -39,6 +39,8 @@ window.FIELD_AUDIO_LINKS["book-3-ch-31"] = "https://youtu.be/j5zZYVMJmto";
 window.FIELD_AUDIO_LINKS["book-3-ch-04"] = "https://youtu.be/WFcBsVPgjTo";
 window.FIELD_AUDIO_LINKS["book-3-ch-06"] = "https://youtu.be/sQMWLi7TvzA";
 window.FIELD_AUDIO_LINKS["book-3-ch-03"] = "https://youtu.be/0ZsqLQj8M-k";
+window.FIELD_AUDIO_LINKS["book-4-ch-01"] = "https://youtu.be/eLRFRa3E1SA";
+window.FIELD_AUDIO_LINKS["book-4-ch-02"] = "https://youtu.be/8gBgxECZlpo";
 
 
 
