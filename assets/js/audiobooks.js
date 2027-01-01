@@ -16,6 +16,8 @@
   // these follow the automation's own rules
   var MOST_AT_ONCE = 2, MOST_RETRIES = 3, OLD_GAP = 5 * HOUR, RETRY_AFTER = 24 * HOUR;
   var LOOK_AGAIN = 15 * MINUTE;      // opening the view does not start another look sooner than this
+  var STUCK_AFTER = 15 * MINUTE;     // a run GitHub has not started after this long is not waited for
+  var BUSY = /^(queued|in_progress|waiting|pending|requested)$/;
   var CHECK = 'check.yml', FIND = 'find-chapters.yml';
 
   var host = null;                   // what the Admin page hands over once signed in: { read(path), send(method, path, body, raw), repo, owner, practice, pollMs }
@@ -229,7 +231,15 @@
     function rank(c) { return ORDER[stateOf(c)] * 10 + (jobs()[c.id].status === 'uploaded' ? 0 : 1); }
     return site.chapters.filter(function (c) { return ORDER[stateOf(c)] !== undefined; }).sort(function (a, b) { return rank(a) - rank(b); });
   }
-  function activeRun() { return auto && auto.runs.filter(function (r) { return /^(queued|in_progress|waiting|pending|requested)$/.test(r.status); })[0]; }
+  // A run GitHub is doing, or is about to. One that has only waited, long, with nothing else going on, is not counted: GitHub can leave a
+  // run waiting for ever (it happened), and the view would say "working" and refuse to start another. A wait behind a long run is normal.
+  function activeRun() {
+    if (!auto) return undefined;
+    var going = auto.runs.some(function (r) { return r.status === 'in_progress'; });
+    return auto.runs.filter(function (r) { return BUSY.test(r.status) && (going || Date.now() - Date.parse(r.created_at) <= STUCK_AFTER); })[0];
+  }
+  // the newest run, when it is one of those
+  function heldRun() { var r = auto && auto.runs[0]; return r && BUSY.test(r.status) && !activeRun() ? r : null; }
   // older chapters are spaced out, so that half of NotebookLM's allowance stays free
   function gapUntil() {
     return values(jobs()).reduce(function (until, job) {
@@ -432,7 +442,7 @@
 
     el.body = h('div', { class: 'ab-body' }, el.stage, el.lib);
     el.tip = h('div', { class: 'ab-tip', hidden: true });
-    el.card = h('div', { class: 'ab-card', hidden: true, 'data-field-quiet': true });
+    el.card = h('div', { class: 'ab-card', hidden: true });
     el.toast = h('div', { class: 'ab-toast', role: 'status', hidden: true });
     el.dlg = h('dialog', { class: 'ab', 'aria-labelledby': 'ab-title', tabindex: '-1' }, head, el.body, el.tip, el.card, el.toast);
 
@@ -525,7 +535,9 @@
     var checkOn = auto.workflows[CHECK] === 'active', next = nextRun(checkOn ? CHECK : FIND, Date.now());
     if (auto.workflows[FIND] !== 'active') pip(el.timer, 'bad', 'Timers are paused: the search is switched off on GitHub');
     else pip(el.timer, '', 'Timers are on' + (next ? ' · next ' + (checkOn ? 'check' : 'search') + ' about ' + clockTime(next) : ''));
+    var held = heldRun();
     if (view.note) pip(el.health, 'warn', view.note);
+    else if (held) pip(el.health, 'warn', 'GitHub has not started the run of ' + clockTime(Date.parse(held.created_at)) + '. Refresh starts another.');
     else if (auto.failure) pip(el.health, 'bad', auto.failure.text);
     else pip(el.health, '', auto.lastGood ? 'The last run worked' : 'No run has finished yet');
     classed(el.look, 'ab-round' + (view.asking || activeRun() ? ' turning' : ''));
@@ -546,7 +558,7 @@
     var step = job.status === 'wanted' ? 0 : job.status === 'uploaded' ? 3 : ready >= total && job.ready ? 2 : 1;
     var s = { list: list, chapter: chapter, step: step, title: chapter.title, where: [chapter.book.name + (chapter.num ? ' · Chapter ' + chapter.num : '')], running: running };
     var after = Math.max(now, job.lookFrom ? Date.parse(job.lookFrom) : 0), look = nextRun(CHECK, after);
-    var soon = running ? 'GitHub is working now' : look ? 'Next look about ' + clockTime(look) : '';
+    var soon = running ? 'GitHub is working now' : heldRun() ? 'GitHub has not started the last run' : look ? 'Next look about ' + clockTime(look) : '';
     if (state === 'stopped') {
       s.kind = 'alert'; s.word = 'Needs you'; s.stop = true; s.where = [String(job.stopped).slice(0, 220)];
       if (job.link) s.link = { url: youTube(job.link), label: 'Open the video' }; else s.action = 'Try again';
@@ -678,7 +690,7 @@
       rows.push(row);
     }
     var tally = h('div', { class: 'ab-count' }); el.counts.push({ node: tally, book: book });
-    return h('div', { class: 'ab-shelf', 'data-field-quiet': touch() },      // with a finger, tapping a shelf opens its book
+    return h('div', { class: 'ab-shelf' },
       index == null ? null : h('button', { type: 'button', class: 'ab-book', 'data-do': 'book', 'data-book': index, text: book.name }),
       h('div', { class: 'ab-rows' }, rows), index == null ? null : tally);
   }
@@ -827,7 +839,7 @@
     else if (what === 'find') find(true);
     else if (what === 'timer') toast(node.getAttribute('data-tip'));
     else if (what === 'health') {
-      if (auto.failure && !view.note && !host.practice && /^https:\/\/github\.com\//.test(auto.failure.url)) window.open(auto.failure.url, '_blank', 'noopener,noreferrer');
+      if (auto.failure && !view.note && !heldRun() && !host.practice && /^https:\/\/github\.com\//.test(auto.failure.url)) window.open(auto.failure.url, '_blank', 'noopener,noreferrer');
       else toast(node.getAttribute('data-tip'));
     }
   }

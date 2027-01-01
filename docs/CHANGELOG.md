@@ -1,5 +1,9 @@
 # Changelog
 
+## 2027-01-01 — Audiobooks view, first fixes
+- Behind the view, the particle field is now the quiet one the rest of the site has below its opening screen: very faint, with no taps. It no longer clutters the view.
+- A run that GitHub never starts no longer leaves the view saying it is working.
+
 ## 2027-01-01 — Audiobooks on the Admin page
 - A round headphones button, once signed in, opens a full-page view of the audiobook automation. It uses the Admin sign-in (the token also needs the automation's repository) and finds the automation by itself.
 - It shows what is being made, what needs you, and every chapter as Complete, In Progress, Queued or To redo, as shelves or tiles, and can start a look, make a chapter next and retry a stopped one.

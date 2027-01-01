@@ -263,7 +263,9 @@ const where = (s, sel) => s.page.locator(sel).evaluate(e => { const r = e.getBou
       ['a chapter the automation has not seen: the search is started', s => { delete s.auto.listed.left['book-2-ch-05']; }, ['POST find-chapters.yml/dispatches {"ref":"main"}']],
       ['something ran a minute ago: nothing is started', s => { due(s); s.auto.runs[0].created_at = now(); }, []],
       ['the search is switched off on GitHub, which pauses things: nothing is started', s => { due(s); s.auto.workflows['find-chapters.yml'] = 'disabled_manually'; }, []],
-      ['a run is already going: nothing is started', s => { due(s); s.auto.runs.unshift({ id: 900, file: 'check.yml', started: Date.now(), created_at: ago(30 * 60000), status: 'queued', conclusion: null }); }, []]
+      ['a run is already going: nothing is started', s => { due(s); s.auto.runs.unshift({ id: 900, file: 'check.yml', started: Date.now() - 1.5e9, created_at: ago(30 * 60000), status: 'in_progress', conclusion: null }); }, []],
+      ['a run GitHub has not started in half an hour is not waited for', s => { due(s); s.auto.runs.unshift({ id: 900, file: 'check.yml', started: Date.now(), created_at: ago(30 * 60000), status: 'queued', conclusion: null }); }, ['POST check.yml/dispatches {"ref":"main"}']],
+      ['a run waits behind a long one: nothing is started', s => { due(s); s.auto.runs.unshift({ id: 901, file: 'check.yml', started: Date.now(), created_at: ago(20 * 60000), status: 'queued', conclusion: null }, { id: 900, file: 'check.yml', started: Date.now() - 1.5e9, created_at: ago(90 * 60000), status: 'in_progress', conclusion: null }); }, []]
     ];
     for (const [why, before, want] of cases) {
       const s = await ready(browser, {}, before);
@@ -287,6 +289,19 @@ const where = (s, sel) => s.page.locator(sel).evaluate(e => { const r = e.getBou
   {
     const s = await ready(browser, {}, x => { Object.keys(x.auto.jobs).forEach(id => { if (x.auto.jobs[id].status !== 'done') delete x.auto.jobs[id]; }); x.auto.runs[0].created_at = new Date().toISOString(); }), { page } = s;
     check(await page.locator('.ab-dot:not([hidden])').count() === 0 && await page.locator('.ab-pip:not([hidden])').count() === 0, 'with nothing going on and nothing wrong there is no dot anywhere');
+    await s.ctx.close();
+  }
+
+  {                                           // GitHub can leave a run waiting for ever: the view must not say it is working
+    const s = await ready(browser, {}, x => { Object.keys(x.auto.jobs).forEach(id => { if (x.auto.jobs[id].stopped) delete x.auto.jobs[id]; });
+      x.auto.runs.unshift({ id: 900, file: 'check.yml', started: Date.now(), created_at: new Date(Date.now() - 30 * 60000).toISOString(), status: 'queued', conclusion: null }); }), { page } = s;
+    check(writes(s).length === 0, 'with nothing due, a run left waiting starts nothing by itself');
+    check(/has not started the run/.test(await chip(s, 'health')) && await page.locator('.ab-round[data-do=health] .ab-pip.warn:not([hidden])').count() === 1, 'the key button says GitHub has not started it (' + await chip(s, 'health') + ')');
+    const stage = await text(s, '.ab-stage');
+    check(!/GitHub is working now/.test(stage) && /has not started the last run/.test(stage) && await page.locator('.ab-round[data-do=look].turning').count() === 0, 'and nothing claims that GitHub is working');
+    await page.click('.ab-round[data-do=look]'); await sleep(900);
+    check(writes(s).length === 1 && /dispatches$/.test(writes(s)[0].path), 'refresh starts another instead of saying GitHub is busy');
+    await page.waitForFunction(() => !/has not started/.test(document.querySelector('.ab-round[data-do=health]').getAttribute('aria-label')), null, { timeout: 5000 }).then(() => check(true, 'and the warning goes once a newer run is there'), () => check(false, 'and the warning goes once a newer run is there'));
     await s.ctx.close();
   }
 
@@ -378,27 +393,36 @@ const where = (s, sel) => s.page.locator(sel).evaluate(e => { const r = e.getBou
     await s.ctx.close();
   }
 
-  /* ============ the particle field: all of the view behaves as a hero does, and the page is as it was ============ */
+  /* ============ the particle field: in the view it is the quiet one below a page's opening screen, and the page is as it was ============ */
   {
     const s = await ready(browser), { page } = s;
     const stats = () => page.evaluate(() => window.FieldParticles.stats());
     const burst = async (x, y) => { const a = (await stats()).bursts; await sleep(150); await page.mouse.click(x, y); await sleep(100); return (await stats()).bursts - a; };
     const box = await page.locator('dialog.ab').boundingBox(), canvas = (await stats()).canvas;
-    check(Math.abs(canvas[0] - box.width) <= 3 && Math.abs(canvas[1] - box.height) <= 3, 'the field is sized to the view, so a tap lands where it is made (' + canvas.join('x') + ')');
+    check(Math.abs(canvas[0] - box.width) <= 3 && Math.abs(canvas[1] - box.height) <= 3, 'the field is sized to the view (' + canvas.join('x') + ')');
     const bottom = box.y + box.height - 12;
-    check(await burst(box.x + 60, box.y + 100) === 1 && await burst(box.x + 60, bottom) === 1 && await burst(box.x + box.width / 2, bottom) === 1, 'it answers a click at the top, at the bottom left and at the bottom middle');
-    check(await burst(...(await page.locator('.ab-round[data-do=timer]').boundingBox().then(b => [b.x + 5, b.y + 5]))) === 0, 'but a click on a button is only a click on a button');
+    check(await burst(box.x + 60, box.y + 100) === 0 && await burst(box.x + 60, bottom) === 0 && await burst(box.x + box.width / 2, bottom) === 0, 'a click on the view sets nothing off, top or bottom');
     await page.click('[data-do=close]'); await sleep(500);
     check((await stats()).canvas[0] === 1536, 'closed, the field has the page\'s size again');
     const hero = await page.locator('.a-hero').boundingBox();
-    check(await burst(hero.x + hero.width - 80, hero.y + 60) === 1 && await burst(8, hero.y + hero.height + 120) === 0, 'and on the page taps count in the hero only, as before');
+    check(await burst(hero.x + hero.width - 80, hero.y + 60) === 1 && await burst(8, hero.y + hero.height + 120) === 0, 'and on the page taps count in the opening screen only, as before');
     await s.ctx.close();
   }
-  {
-    const s = await ready(browser, { view: { width: 390, height: 780, mobile: true } }), { page } = s;
-    const taps = () => page.evaluate(() => window.FieldParticles.stats().bursts);
-    const a = await taps(); await page.touchscreen.tap(8, 760); await sleep(150);
-    check(await taps() - a === 1, 'on a phone a tap near the bottom of the view sets it off');
+  for (const theme of ['dark', 'light']) {            // as faint in the view as on the page below its opening screen
+    const s = await ready(browser, { view: { theme } }), { page } = s;
+    // how much is drawn: the canvas's see-through, averaged over all of it and over a few frames
+    const drawn = () => page.evaluate(() => new Promise(done => {
+      const c = document.querySelector('canvas.field-canvas');
+      let sum = 0, n = 0;
+      const take = () => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let on = 0; for (let i = 3; i < d.length; i += 4) on += d[i]; sum += on / (d.length / 4); if (++n < 12) setTimeout(take, 150); else done(sum / n); };
+      take();
+    }));
+    await sleep(1500);
+    const inView = await drawn();
+    await page.click('[data-do=close]'); await sleep(500);
+    await page.mouse.move(0, 0);
+    const opening = await drawn();
+    check(inView < opening * .6, theme + ': in the view the field is far fainter than on the opening screen (' + inView.toFixed(2) + ' against ' + opening.toFixed(2) + ')');
     await s.ctx.close();
   }
 
