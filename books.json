@@ -1080,13 +1080,17 @@
     "tagline": "APM Prep Material",
     "accent": "mint",
     "managed": true,
-    "nextSection": 3,
+    "nextSection": 4,
     "sources": {
       "Product Design 80 Solved Examples – Product Design 80 Examples (rebuilt Dec 28).md": {
         "level": 0,
         "excluded": []
       },
       "Product Design Detailed br – The Nine Gates, Taught 80 Examples (rebuilt Dec 28).md": {
+        "level": 0,
+        "excluded": []
+      },
+      "Estimation 80 Solved Examples (Google – Estimation 80 Examples (rebuilt Dec 28).md": {
         "level": 0,
         "excluded": []
       }
@@ -1098,7 +1102,7 @@
         "label": "BOOK",
         "title": "Complete Book — Google APM Prep",
         "file": "chapters/b4-00-complete-book.md",
-        "words": 245307,
+        "words": 315415,
         "readUrl": "read.html?chapter=book-4-full-book",
         "kind": "full-book",
         "contentFile": "chapters/b4-00-complete-book.content.js"
@@ -1128,6 +1132,21 @@
         "readUrl": "read.html?chapter=book-4-ch-01",
         "contentFile": "chapters/b4-01-product-design-80-solved-examples.content.js",
         "sourceFile": "Product Design 80 Solved Examples – Product Design 80 Examples (rebuilt Dec 28).md",
+        "sourceHeadings": [
+          "(whole file)"
+        ],
+        "titleEdited": true
+      },
+      {
+        "id": "book-4-ch-03",
+        "num": 3,
+        "label": "03",
+        "title": "Estimation: 80 Solved Examples",
+        "file": "chapters/b4-03-estimation-80-solved-examples.md",
+        "words": 70108,
+        "readUrl": "read.html?chapter=book-4-ch-03",
+        "contentFile": "chapters/b4-03-estimation-80-solved-examples.content.js",
+        "sourceFile": "Estimation 80 Solved Examples (Google – Estimation 80 Examples (rebuilt Dec 28).md",
         "sourceHeadings": [
           "(whole file)"
         ],
