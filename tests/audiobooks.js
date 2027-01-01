@@ -305,6 +305,38 @@ const where = (s, sel) => s.page.locator(sel).evaluate(e => { const r = e.getBou
     await s.ctx.close();
   }
 
+  /* ============ publishing on the Admin page starts the automation's search ============ */
+  {
+    const s = await ready(browser), { page } = s;
+    await page.keyboard.press('Escape'); await sleep(300);
+    const sent = () => writes(s).map(w => w.method + ' ' + w.path + ' ' + JSON.stringify(w.body)).join();
+    await page.evaluate(() => window.FieldAudiobooks.published()); await sleep(500);
+    check(sent() === 'POST find-chapters.yml/dispatches {"ref":"main"}', 'after a publish the search is started at once, with the view closed (' + sent() + ')');
+    s.auto.workflows['find-chapters.yml'] = 'disabled_manually'; await sleep(1500);
+    await page.evaluate(() => window.FieldAudiobooks.published()); await sleep(500);
+    check(writes(s).length === 1, 'but not while the search is switched off on GitHub, which pauses things');
+    await s.ctx.close();
+  }
+
+  /* ============ a chapter that finishes while the view is open ============ */
+  for (const layout of ['list', 'tiles']) {
+    const s = await ready(browser), { page } = s, id = 'book-1-ch-06';
+    await page.click('.ab-views [data-do=' + layout + ']');
+    const look = () => page.evaluate(([id, layout]) => {
+      const cell = document.querySelector('.ab-cell[data-id="' + id + '"]');
+      return { total: document.querySelector('.ab-total b').textContent, bar: cell ? cell.className : '', kept: Boolean(document.querySelector('[data-seen]')), count: document.querySelector(layout === 'list' ? '.ab-count' : '.ab-bc').textContent };
+    }, [id, layout]);
+    const was = await look();
+    await page.evaluate(() => { document.querySelector('.ab-shelves').firstElementChild.dataset.seen = '1'; });
+    s.fault = (m, p) => m === 'GET' && /contents\/assets\/data\/audio-links\.js$/.test(p) ? { status: 200, body: AUDIO + linkLine(id, 99) } : null;
+    Object.assign(s.auto.jobs[id], { status: 'done', link: 'https://youtu.be/TEST_000099' });
+    await page.waitForFunction(n => document.querySelector('.ab-total b').textContent !== n, was.total, { timeout: 8000 });
+    const now = await look();
+    check(was.count.startsWith('5/') && now.count.startsWith('6/') && (layout === 'tiles' || /\bdone\b/.test(now.bar)), layout + ': a chapter finished meanwhile shows on its ' + (layout === 'list' ? 'bar and its book\'s count' : 'book\'s cover') + ' without reopening (' + was.count + ' to ' + now.count + (now.bar ? ', ' + now.bar : '') + ')');
+    check(now.kept, layout + ': and the shelves are not built again for it, so nothing jumps');
+    await s.ctx.close();
+  }
+
   /* ============ trouble, logging out, and text that tries to be code ============ */
   {
     const books = originals(); books[0].title = '<img src=x onerror=alert(1)>';

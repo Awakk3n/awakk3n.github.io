@@ -22,7 +22,7 @@ It shows what is being made now, what needs you, and every chapter as **Complete
 - **Play**: opens the chapter's page in a new tab, scrolls to the video and starts it. A browser may hold the sound until the player is tapped.
 - **Make next**, **Try again**, or **Open the video** when it is not on the site yet.
 
-Opening the view starts a look only when one would achieve something and nothing has run in the last 15 minutes. **Make next**, **Try again** and refresh start one on request. Switching the automation's search workflow off on GitHub stops the view starting anything by itself. A run that GitHub has still not started after 15 minutes, with nothing else going on, is not waited for: the key button says so and refresh starts another. A dot on a top button means something is wrong there.
+Publishing from the Admin page starts the automation's search at once, so a new chapter does not wait. Opening the view starts a look only when one would achieve something and nothing has run in the last 15 minutes. **Make next**, **Try again** and refresh start one on request. Switching the automation's search workflow off on GitHub stops the view starting anything by itself. A run that GitHub has still not started after 15 minutes, with nothing else going on, is not waited for: the key button says so and refresh starts another. A dot on a top button means something is wrong there.
 
 The only things the view does to the automation are switching one of its two workflows on and starting it. It never sees the token: it asks GitHub through the Admin page. The browser remembers only list or tiles, and, for a minute, which chapter Play was pressed on.
 

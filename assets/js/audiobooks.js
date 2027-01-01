@@ -14,7 +14,7 @@
   var VIEW_KEY = 'field-audiobooks-view', LISTEN_KEY = 'field-listen';
   var MINUTE = 60000, HOUR = 60 * MINUTE;
   // these follow the automation's own rules
-  var MOST_AT_ONCE = 2, MOST_RETRIES = 3, OLD_GAP = 5 * HOUR, RETRY_AFTER = 24 * HOUR;
+  var MOST_AT_ONCE = 2, MOST_RETRIES = 3, RETRY_AFTER = 24 * HOUR;
   var LOOK_AGAIN = 15 * MINUTE;      // opening the view does not start another look sooner than this
   var STUCK_AFTER = 15 * MINUTE;     // a run GitHub has not started after this long is not waited for
   var BUSY = /^(queued|in_progress|waiting|pending|requested)$/;
@@ -240,19 +240,13 @@
   }
   // the newest run, when it is one of those
   function heldRun() { var r = auto && auto.runs[0]; return r && BUSY.test(r.status) && !activeRun() ? r : null; }
-  // older chapters are spaced out, so that half of NotebookLM's allowance stays free
-  function gapUntil() {
-    return values(jobs()).reduce(function (until, job) {
-      return job.backlog && job.askedAt ? Math.max(until, Date.parse(job.askedAt) + OLD_GAP * (job.total || (job.notebooks && job.notebooks.length) || 1)) : until;
-    }, 0);
-  }
   // what a look now could achieve, if anything
   function worthALook(now) {
     var listed = auto.listed, all = values(jobs());
     if (listed.done && listed.left && site.chapters.some(function (c) { return !c.link && !jobs()[c.id] && !(c.id in listed.done) && !(c.id in listed.left); })) return FIND;
     if (all.some(function (j) { return due(j, now); })) return CHECK;
     if (all.some(function (j) { return j.stopped && !givenUp(j) && j.stoppedAt && now - Date.parse(j.stoppedAt) >= RETRY_AFTER; })) return FIND;
-    if (!all.some(pending) && now >= gapUntil() && site.chapters.some(function (c) { return !jobs()[c.id] && (!c.link || toRedo(c)); })) return FIND;
+    if (!all.some(pending) && site.chapters.some(function (c) { return !jobs()[c.id] && (!c.link || toRedo(c)); })) return FIND;
     return null;
   }
 
@@ -550,9 +544,9 @@
     if (!chapter) {
       if (view.asking || running) return { list: list, step: -1, kind: 'radar', word: 'Looking…', title: 'Checking for new chapters', where: [running ? 'GitHub is working now' : 'Asking GitHub'] };
       if (site.chapters.every(function (c) { return c.link && !toRedo(c); })) return { list: list, step: 4, kind: 'check', word: 'All done', title: 'Every chapter is complete', where: [] };
-      var gap = gapUntil(), search = nextRun(FIND, now);
+      var search = nextRun(FIND, now);
       return { list: list, step: -1, kind: 'moon', word: 'Resting', title: 'Nothing is being made',
-        where: [gap > now ? 'The next older chapter can start after ' + clockTime(gap) : search ? 'Next search about ' + clockTime(search) : ''] };
+        where: [search ? 'Next search about ' + clockTime(search) : ''] };
     }
     var job = jobs()[chapter.id], state = stateOf(chapter), total = job.total || 1, ready = (job.ready || []).length;
     var step = job.status === 'wanted' ? 0 : job.status === 'uploaded' ? 3 : ready >= total && job.ready ? 2 : 1;
@@ -734,6 +728,9 @@
       if (tall) el.shelves.style.height = Math.max(tall, 200) + 'px';
       el.shelves.scrollTop = 0;
     }
+    // A finished chapter has the website read afresh, which makes new chapter and book objects: the shelves are pointed at those.
+    el.cells.forEach(function (it) { it.chapter = site.byId[it.chapter.id]; });
+    el.counts.concat(el.covers).forEach(function (it) { it.book = site.byId[it.book.chapters[0].id].book; });
     el.cells.forEach(function (it) {
       var state = stateOf(it.chapter);
       var asked = retrying(it.chapter.id);
@@ -919,5 +916,14 @@
     }, 150);
   }, { passive: true });
 
-  window.FieldAudiobooks = { attach: attach, detach: detach };
+  // The Admin page has just published: the automation is asked to look now, so that a new chapter does not wait for its next
+  // search. Left alone when that search is switched off on GitHub, which pauses the automation.
+  function published() {
+    if (!auto || auto.workflows[FIND] !== 'active') return;
+    view.asking = null;                  // a look already on its way may have read the website before this publish
+    loadSite().then(update, function () { /* read again when the view next opens */ });
+    ask(FIND);
+  }
+
+  window.FieldAudiobooks = { attach: attach, detach: detach, published: published };
 })();

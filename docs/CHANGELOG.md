@@ -4,6 +4,8 @@
 - Behind the view, the particle field is now the quiet one the rest of the site has below its opening screen: very faint, with no taps. It no longer clutters the view.
 - A run that GitHub never starts no longer leaves the view saying it is working.
 - The ring is a little wider. Its stops, the label inside and everything under it are the same size and in the same place.
+- A chapter that finishes while the view is open now turns Completed on the shelves, and its book's count moves, without reopening.
+- Publishing now tells the audiobook automation at once, and older chapters follow one another without the five-hour wait.
 
 ## 2027-01-01 — Audiobooks on the Admin page
 - A round headphones button, once signed in, opens a full-page view of the audiobook automation. It uses the Admin sign-in (the token also needs the automation's repository) and finds the automation by itself.

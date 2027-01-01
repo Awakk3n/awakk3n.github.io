@@ -215,10 +215,12 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
     await page.check('#ok-public');
     check(await page.locator('#publish').isEnabled(), 'ticking the public box enables Publish');
 
+    await page.evaluate(() => { window.__told = 0; const view = window.FieldAudiobooks, real = view.published; view.published = () => { window.__told++; real(); }; });
     const commitsBefore = Object.keys(gh.commits).length;
     await page.click('#publish');
     await waitBuild(page, /build passed and the site is deployed/);
     check(Object.keys(gh.commits).length === commitsBefore + 1, 'exactly one commit was made');
+    check(await page.evaluate(() => window.__told) === 1, 'and the audiobook automation is told there is something new, once');
     const patches = gh.log.filter(r => r.method === 'PATCH');
     check(patches.length === 1 && patches[0].body.force === false, 'the branch was moved once, with force: false');
     const head = gh.headFiles(), books = JSON.parse(head['books.json']), live = JSON.parse(liveFiles()['books.json']);

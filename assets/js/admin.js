@@ -806,6 +806,7 @@
       return api('PATCH', base + '/refs/heads/' + branchPath, { sha: commit.sha, force: false });
     }).then(function () {
       pub.pushed = true; step(2, 'done'); say('Published. Waiting for the build.');
+      if (window.FieldAudiobooks) window.FieldAudiobooks.published();      // a new chapter gets its audiobook started straight away
       return watchBuild(pub.sha);
     }).catch(function (e) {
       var running = pub.steps.filter(function (s) { return s.state === 'run'; })[0];
