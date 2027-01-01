@@ -1,5 +1,10 @@
 # Changelog
 
+## 2027-01-02 — Audiobooks view: long chapters
+
+- The ring shows one arc for each part of a long chapter, also while it waits in NotebookLM's queue, with every part in hand lit.
+- No older chapter is marked as next while a new upload has parts still to be asked for, as the automation now queues nothing older before them.
+
 ## 2027-01-02 — Audiobooks view: what is in hand, and what comes next
 
 - Under the ring, a dot for each of the first three chapters in hand: filled while it is made, hollow while it waits.

@@ -336,6 +336,17 @@ const where = (s, sel) => s.page.locator(sel).evaluate(e => { const r = e.getBou
     await s.ctx.close();
   }
 
+  {                                           // a long upload: one arc for each part inside the ring, and nothing older marked before its later parts
+    const big = (queued) => ({ status: 'generating', total: 7, notebooks: ['a', 'b'], ready: [], queued, when: queued.length ? 'later' : 'now', askedAt: new Date().toISOString(), lookFrom: new Date(Date.now() + 3600000).toISOString() });
+    for (const [queued, want, word] of [[['a', 'b'], 'wait,wait,,,,,', 'In queue'], [['b'], 'now,wait,,,,,', 'Making audio']]) {
+      const s = await ready(browser, {}, x => { Object.keys(x.auto.jobs).forEach(id => delete x.auto.jobs[id]); x.auto.jobs['book-1-ch-06'] = big(queued); x.auto.runs[0].created_at = new Date().toISOString(); }), { page } = s;
+      const arcs = await page.locator('.ab-part').evaluateAll(list => list.map(p => p.getAttribute('class').replace('ab-part', '').trim()).join());
+      check(arcs === want && (await text(s, '.ab-word')) === word && (await text(s, '.ab-mini')) === 'parts 1–2 of 7', 'a long chapter, ' + word.toLowerCase() + ': seven arcs with the two asked for lit (' + arcs + ', ' + (await text(s, '.ab-mini')) + ')');
+      check(await page.locator('.ab-cell.next').count() === 0, 'and no older chapter is marked as next while parts are still to be asked for');
+      await s.ctx.close();
+    }
+  }
+
   {                                           // GitHub can leave a run waiting for ever: the view must not say it is working
     const s = await ready(browser, {}, x => { Object.keys(x.auto.jobs).forEach(id => { if (x.auto.jobs[id].stopped) delete x.auto.jobs[id]; });
       x.auto.runs.unshift({ id: 900, file: 'check.yml', started: Date.now(), created_at: new Date(Date.now() - 30 * 60000).toISOString(), status: 'queued', conclusion: null }); }), { page } = s;

@@ -220,6 +220,7 @@
     var all = values(jobs()), count = function (list) { return list.reduce(function (sum, j) { return sum + unmade(j).length; }, 0); };
     if (count(all) >= MOST_AUDIOS) return false;
     if (!job.backlog) return true;
+    if (all.some(function (j) { return !j.backlog && pending(j) && j.total > (j.notebooks || []).length; })) return false;
     var older = all.filter(function (j) { return j.backlog; });
     return count(older) < MOST_OLDER && !older.some(queuedThere);
   }
@@ -259,7 +260,7 @@
     var hand = items();
     var before = hand.some(function (c) {
       var job = jobs()[c.id];
-      return !job.stopped && (job.status === 'wanted' || (job.backlog && job.total > (job.notebooks || []).length));
+      return !job.stopped && (job.status === 'wanted' || job.total > (job.notebooks || []).length);
     });
     if (before || hand.length > 3) return [];
     var open = site.chapters.filter(function (c) { return !jobs()[c.id]; });
@@ -606,8 +607,16 @@
       s.kind = 'film'; s.word = 'Making video'; s.where.push(soon);
     } else {
       s.kind = 'eq'; s.word = running && due(job, now) ? 'Checking' : 'Making audio';
-      if (total > 1) { s.mini = 'part ' + Math.min(ready + 1, total) + ' of ' + total; s.parts = [ready, total]; }
       s.where.push(soon);
+    }
+    // A long chapter: which parts are in hand, and one arc for each inside the ring.
+    if (total > 1 && (state === 'making' || state === 'inline') && step === 1) {
+      var urls = job.notebooks || [], from = Math.min(ready + 1, total);
+      s.mini = (urls.length > from ? 'parts ' + from + '–' + urls.length : 'part ' + from) + ' of ' + total;
+      s.parts = [];
+      for (var i = 0; i < total; i++) {
+        s.parts.push(!urls[i] ? '' : (job.ready || []).indexOf(urls[i]) >= 0 ? 'made' : (job.queued || []).indexOf(urls[i]) >= 0 ? 'wait' : 'now');
+      }
     }
     return s;
   }
@@ -621,17 +630,17 @@
         : h('div', { class: 'ab-big ' + s.kind }, icon(s.kind));
     el.core.replaceChildren(picture, h('p', { class: 'ab-word', text: s.word }), s.mini ? h('p', { class: 'ab-mini', text: s.mini }) : document.createTextNode(''));
   }
-  // a long chapter gets one small arc for each part
+  // a long chapter gets one small arc for each part: made, being made, waiting at NotebookLM, or not asked for yet
   function drawParts(parts) {
-    var signature = parts ? parts.join('/') : '';
+    var signature = parts ? parts.join() : '';
     if (el.parts.getAttribute('data-now') === signature) return;
     el.parts.setAttribute('data-now', signature);
     el.parts.replaceChildren();
     if (!parts) return;
-    var made = parts[0], total = parts[1], radius = 103, each = 360 / total, gap = Math.min(3.5, each / 5);
+    var total = parts.length, radius = 103, each = 360 / total, gap = Math.min(3.5, each / 5);
     function at(angle) { var a = angle * Math.PI / 180; return (180 + radius * Math.sin(a)).toFixed(1) + ' ' + (180 - radius * Math.cos(a)).toFixed(1); }
     for (var i = 0; i < total; i++) {
-      el.parts.appendChild(svg('path', { d: 'M ' + at(i * each + gap) + ' A ' + radius + ' ' + radius + ' 0 0 1 ' + at((i + 1) * each - gap), 'class': 'ab-part ' + (i < made ? 'made' : i === made ? 'now' : '') }));
+      el.parts.appendChild(svg('path', { d: 'M ' + at(i * each + gap) + ' A ' + radius + ' ' + radius + ' 0 0 1 ' + at((i + 1) * each - gap), 'class': 'ab-part ' + parts[i] }));
     }
   }
 
