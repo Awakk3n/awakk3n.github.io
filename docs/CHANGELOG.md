@@ -1,5 +1,10 @@
 # Changelog
 
+## 2027-01-02 — Opening the Audiobooks view
+
+- The top bar no longer disappears when the view opens on a page that is scrolled down.
+- The background no longer jumps: the particle field stays on the page while the view grows, then fades in inside it.
+
 ## 2027-01-02 — Audiobooks view: long chapters
 
 - The ring shows one arc for each part of a long chapter, also while it waits in NotebookLM's queue, with every part in hand lit.

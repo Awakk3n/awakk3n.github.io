@@ -911,10 +911,13 @@
     view.book = null; view.pick = null; view.layout = savedLayout(); el.last = null;      // opening has its own movement
     el.dlg.classList.remove('closing');
     el.dlg.showModal();
-    document.documentElement.classList.add('ab-open');
-    particles(el.dlg);
+    var root = document.documentElement;
+    root.classList.toggle('ab-gutter', window.innerWidth > root.clientWidth);      // keeps the scrollbar's room, if there is a scrollbar
+    root.classList.add('ab-open');
     update();
-    motion(true);
+    // the field is taken once the view has grown, so nothing behind it changes meanwhile
+    var grown = motion(true), take = function () { if (el && el.dlg.open && !el.closing) particles(el.dlg); };
+    if (grown) grown.onfinish = take; else take();
     el.dlg.focus({ preventScroll: true });
     el.body.scrollTop = 0; el.shelves.scrollTop = 0;
     var mine = generation;
@@ -933,7 +936,7 @@
     going.onfinish = function () { parts.closing = false; parts.dlg.close(); going.cancel(); };
   }
   function closed() {
-    document.documentElement.classList.remove('ab-open');
+    document.documentElement.classList.remove('ab-open', 'ab-gutter');
     particles(null);
     if (!el) return;
     shown(el.toast, false);
@@ -955,7 +958,7 @@
     generation++;
     clearTimeout(timer); clearTimeout(toastTimer); inFlight = null;
     if (el) { if (el.dlg.open) el.dlg.close(); particles(null); el.dlg.remove(); el.fab.remove(); el = null; }
-    document.documentElement.classList.remove('ab-open'); document.body.classList.remove('has-audiobooks');
+    document.documentElement.classList.remove('ab-open', 'ab-gutter'); document.body.classList.remove('has-audiobooks');
     host = null; repo = ''; branch = ''; repoUrl = ''; site = null; auto = null;
   }
 

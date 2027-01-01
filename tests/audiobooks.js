@@ -181,6 +181,7 @@ const where = (s, sel) => s.page.locator(sel).evaluate(e => { const r = e.getBou
     check(await page.locator('dialog.ab[open]').count() === 0 && await page.evaluate(() => document.activeElement.id) === 'audiobooks', 'then closes the view, and the round button has the focus again');
     check(await page.evaluate(() => document.querySelector('canvas.field-canvas').parentNode === document.body && document.querySelector('.field-lights').parentNode === document.body), 'the particle field and the pointer\'s glow go back to the page');
     await openView(s);
+    await page.waitForSelector('dialog.ab > canvas.field-canvas', { state: 'attached', timeout: 3000 }).catch(() => {});
     check(await page.evaluate(() => document.querySelector('dialog.ab').contains(document.querySelector('canvas.field-canvas'))), 'and moves behind the view while it is open');
     await page.click('.ab-views [data-do=list]'); await page.click('.ab-views [data-do=tiles]');
     await page.mouse.click(6, 6); await sleep(500);
@@ -345,6 +346,24 @@ const where = (s, sel) => s.page.locator(sel).evaluate(e => { const r = e.getBou
       check(await page.locator('.ab-cell.next').count() === 0, 'and no older chapter is marked as next while parts are still to be asked for');
       await s.ctx.close();
     }
+  }
+
+  {                                           // opening the view leaves the page behind it as it was: top bar, scroll and background
+    const s = await ready(browser), { page } = s;
+    await page.keyboard.press('Escape'); await sleep(500);
+    await page.evaluate(() => window.scrollTo(0, 300)); await sleep(200);
+    const first = await page.evaluate(() => { document.querySelector('#audiobooks').click();
+      return { bar: Math.round(document.querySelector('.topbar').getBoundingClientRect().top), y: Math.round(scrollY), taken: Boolean(document.querySelector('canvas.field-canvas').closest('dialog')) }; });
+    check(first.bar === 0 && first.y === 300 && !first.taken, 'opened with the page scrolled down, the top bar, the scroll and the background stay put (' + JSON.stringify(first) + ')');
+    await sleep(900);
+    await page.mouse.move(6, 6); await page.mouse.wheel(0, 500); await sleep(300);
+    const later = await page.evaluate(() => ({ bar: Math.round(document.querySelector('.topbar').getBoundingClientRect().top), y: Math.round(scrollY), taken: Boolean(document.querySelector('dialog.ab > canvas.field-canvas.is-live')) }));
+    check(later.bar === 0 && later.y === 300 && later.taken, 'once open, the field is in the view, and the page does not scroll behind it (' + JSON.stringify(later) + ')');
+    await page.keyboard.press('Escape'); await sleep(700);
+    check(await page.evaluate(() => !document.querySelector('dialog.ab canvas') && document.querySelector('canvas.field-canvas.is-live') !== null && !document.documentElement.classList.contains('ab-gutter') && getComputedStyle(document.body).overflowY !== 'hidden'), 'closing gives back the field and the scrolling');
+    await page.click('#audiobooks'); await page.keyboard.press('Escape'); await sleep(900);
+    check(await page.evaluate(() => !document.querySelector('dialog.ab canvas') && !document.querySelector('dialog.ab[open]')), 'closed before it has finished opening, the field stays on the page');
+    await s.ctx.close();
   }
 
   {                                           // GitHub can leave a run waiting for ever: the view must not say it is working

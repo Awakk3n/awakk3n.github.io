@@ -436,12 +436,15 @@
     // A full-screen pop-up borrows the field and the pointer's glow (a shadow on the light theme), and gives them back by calling this with nothing.
     // While borrowed, the field fits the pop-up and behaves as it does below a page's opening screen: very translucent, no taps.
     host: function (into) {
+      var shown = canvas.classList.contains('is-live') && !reduced && (into || home);
+      if (shown) canvas.classList.remove('is-live');      // moved and resized unseen, then faded in, so it never jumps
       if (into) { if (!home) home = { parent: canvas.parentNode, next: canvas.nextSibling }; into.insertBefore(canvas, into.firstChild); into.insertBefore(lightsEl, canvas); }
       else if (home) { home.parent.insertBefore(canvas, home.next && home.next.parentNode === home.parent ? home.next : null); home.parent.insertBefore(lightsEl, canvas); home = null; }
       else return;
       from.x = from.y = 0; P.active = false; P.a = 0; P.gx = P.gy = -999;
       if (booted) { size(); geometry(true); }
       if (reduced) stillFrame();
+      if (shown) requestAnimationFrame(function () { requestAnimationFrame(function () { canvas.classList.add('is-live'); }); });
     },
     stats: function () { var h = !!hero && heroBottom > 0 && heroTop < window.innerHeight; return { tier: 'full', particles: pts.length, links: edgeCount, maxLink: Math.round(maxLink), heroVisible: h, reduced: reduced, canvas: [canvas.width, canvas.height], costMs: +cost.toFixed(2), frameMs: +(1000 / Math.max(fps, 1)).toFixed(1), bursts: taps, focus: volumeFocus, hover: hoverGroup }; }
   };

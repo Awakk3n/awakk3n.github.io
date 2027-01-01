@@ -28,7 +28,9 @@
 body.has-audiobooks .site-footer { padding-bottom: 90px; }        /* so the button never covers the footer links */
 
 /* ---- the pop-up */
-html.ab-open { overflow: hidden; scrollbar-gutter: stable; }
+/* The page is held still on body: held on html, the top bar would come unstuck, as the site's body hides its sideways overflow. */
+html.ab-open body { overflow: hidden; }
+html.ab-gutter { scrollbar-gutter: stable; }
 .ab { --tint: var(--a2-rgb); --k: 1; position: fixed; inset: 0; margin: auto; width: calc(100% - 36px); height: calc(100% - 36px); max-width: 1640px; max-height: 1040px; padding: 0; overflow: hidden; color: var(--text); border: 1px solid var(--border-strong); border-radius: var(--radius-0); background-color: var(--bg); background-image: radial-gradient(60% 75% at 21% 45%, rgba(var(--tint), .13), transparent 70%), radial-gradient(50% 60% at 90% 100%, rgba(var(--a1-rgb), .07), transparent 70%); box-shadow: 0 30px 90px rgba(0, 0, 0, .55); overscroll-behavior: contain; }
 .ab[open] { display: flex; flex-direction: column; }
 .ab[data-tone="quiet"] { --tint: var(--a1-rgb); }
