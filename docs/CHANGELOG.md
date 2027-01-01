@@ -1,5 +1,16 @@
 # Changelog
 
+## 2027-01-02 — Audiobooks view: what is in hand, and what comes next
+
+- Under the ring, a dot for each of the first three chapters in hand: filled while it is made, hollow while it waits.
+- The older chapter to be sent next is outlined on its shelf. The key no longer has a line for "Up next".
+- A chapter NotebookLM has scheduled but not started is no longer shown as being made: the ring says **In queue**.
+- The view follows the automation's rule of four places at NotebookLM, three of them for older chapters.
+
+## 2027-01-02 — Audiobooks button
+
+- The ring on the button no longer fills with the number of complete chapters, which looked like work in progress while nothing was running. At rest it is plain; a piece of it turns while something is made; it is whole, in red with a dot, when something needs you, and whole when every chapter is complete.
+
 ## 2027-01-01 — Audiobooks view, first fixes
 - Behind the view, the particle field is now the quiet one the rest of the site has below its opening screen: very faint, with no taps. It no longer clutters the view.
 - A run that GitHub never starts no longer leaves the view saying it is working.

@@ -14,7 +14,7 @@
   var VIEW_KEY = 'field-audiobooks-view', LISTEN_KEY = 'field-listen';
   var MINUTE = 60000, HOUR = 60 * MINUTE;
   // these follow the automation's own rules
-  var MOST_AT_ONCE = 2, MOST_RETRIES = 3, RETRY_AFTER = 24 * HOUR;
+  var MOST_AUDIOS = 4, MOST_OLDER = 3, MOST_RETRIES = 3, RETRY_AFTER = 24 * HOUR;
   var LOOK_AGAIN = 15 * MINUTE;      // opening the view does not start another look sooner than this
   var STUCK_AFTER = 15 * MINUTE;     // a run GitHub has not started after this long is not waited for
   var BUSY = /^(queued|in_progress|waiting|pending|requested)$/;
@@ -71,6 +71,7 @@
     again: 'M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6',
     check: 'M20 6 9 17l-5-5',
     moon: 'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z',
+    wait: 'M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20zM12 6v6l4 2',
     list: 'M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01',
     tiles: 'M3 3h7.5v7.5H3zM13.5 3H21v7.5h-7.5zM3 13.5h7.5V21H3zM13.5 13.5H21V21h-7.5z',
     back: 'M19 12H5M12 19l-7-7 7-7',
@@ -212,24 +213,57 @@
   function jobs() { return auto ? auto.jobs : {}; }
   function pending(job) { return job.status !== 'done' && !job.stopped; }
   function givenUp(job) { return Boolean(job.stopped && (job.final || job.retries >= MOST_RETRIES)); }
-  function mustQueue(job) { return job.status === 'wanted' && values(jobs()).filter(function (j) { return j.status === 'generating' && !j.stopped; }).length >= MOST_AT_ONCE; }
-  function due(job, now) { return pending(job) && !mustQueue(job) && !(job.lookFrom && now < Date.parse(job.lookFrom)); }
+  // The automation's own rule (its src/jobs.js) for whether NotebookLM can be given another audio.
+  function unmade(job) { return job.status === 'done' || job.stopped ? [] : (job.notebooks || []).filter(function (u) { return (job.ready || []).indexOf(u) < 0; }); }
+  function queuedThere(job) { return unmade(job).some(function (u) { return (job.queued || []).indexOf(u) >= 0; }); }
+  function room(job) {
+    var all = values(jobs()), count = function (list) { return list.reduce(function (sum, j) { return sum + unmade(j).length; }, 0); };
+    if (count(all) >= MOST_AUDIOS) return false;
+    if (!job.backlog) return true;
+    var older = all.filter(function (j) { return j.backlog; });
+    return count(older) < MOST_OLDER && !older.some(queuedThere);
+  }
+  function mustQueue(job) { return job.status === 'wanted' && !room(job); }
+  // all it asked for is made and it has parts left, but they cannot be asked for yet
+  function held(job) {
+    return job.status === 'generating' && job.total > (job.notebooks || []).length && !unmade(job).length
+      && (!room(job) || Boolean(job.backlog && values(jobs()).some(function (j) { return !j.backlog && j.status === 'wanted' && !j.stopped; })));
+  }
+  function due(job, now) { return pending(job) && !mustQueue(job) && !held(job) && !(job.lookFrom && now < Date.parse(job.lookFrom)); }
+  // NotebookLM has it but has not started: all that is still to be made is scheduled there.
+  function inQueue(job) { var left = unmade(job); return left.length > 0 && left.every(function (u) { return (job.queued || []).indexOf(u) >= 0; }); }
   function toRedo(chapter) { var redo = auto && auto.listed.redo; return Boolean(redo && chapter.link && redo[chapter.id] === chapter.link); }
 
   function stateOf(chapter) {
     var job = jobs()[chapter.id];
     if (job && job.status !== 'done') {
       if (job.stopped) return givenUp(job) ? 'stopped' : 'resting';
-      if (!chapter.link || chapter.link === job.replaces) return job.status === 'wanted' ? 'queued' : 'making';
+      if (!chapter.link || chapter.link === job.replaces) return job.status === 'wanted' ? 'queued' : job.status === 'generating' && inQueue(job) ? 'inline' : 'making';
     }
     if (chapter.link) return toRedo(chapter) ? 'redo' : 'done';
     return 'waiting';
   }
-  var WORDS = { done: 'Completed', redo: 'Complete, to be made again', waiting: 'Queued', queued: 'Up next', making: 'In Progress', resting: 'Stopped, tries again by itself', stopped: 'Stopped, needs you' };
-  var ORDER = { stopped: 0, making: 1, queued: 2, resting: 3 };
+  var WORDS = { done: 'Completed', redo: 'Complete, to be made again', waiting: 'Queued', queued: 'Up next', making: 'In Progress', inline: 'Waiting at NotebookLM', resting: 'Stopped, tries again by itself', stopped: 'Stopped, needs you' };
+  var ORDER = { stopped: 0, making: 1, inline: 2, queued: 3, resting: 4 };
+  // Those in hand: by state, and within one state in the order NotebookLM was asked, so an upload queued behind an older chapter comes after it.
   function items() {
     function rank(c) { return ORDER[stateOf(c)] * 10 + (jobs()[c.id].status === 'uploaded' ? 0 : 1); }
-    return site.chapters.filter(function (c) { return ORDER[stateOf(c)] !== undefined; }).sort(function (a, b) { return rank(a) - rank(b); });
+    function asked(c) { return Date.parse(jobs()[c.id].askedAt) || 0; }
+    return site.chapters.filter(function (c) { return ORDER[stateOf(c)] !== undefined; }).sort(function (a, b) { return rank(a) - rank(b) || asked(a) - asked(b); });
+  }
+  // The older chapter NotebookLM is given next: the first without audio in book order, then one to be made again. It is marked on its shelf
+  // and nowhere else. None while an upload or a further part waits to be sent, while four are in hand (the fourth shows its own state
+  // there), or while the search is switched off.
+  function upNext() {
+    if (!auto || !site || auto.workflows[FIND] !== 'active') return [];
+    var hand = items();
+    var before = hand.some(function (c) {
+      var job = jobs()[c.id];
+      return !job.stopped && (job.status === 'wanted' || (job.backlog && job.total > (job.notebooks || []).length));
+    });
+    if (before || hand.length > 3) return [];
+    var open = site.chapters.filter(function (c) { return !jobs()[c.id]; });
+    return open.filter(function (c) { return !c.link; }).concat(open.filter(toRedo)).slice(0, 1);
   }
   // A run GitHub is doing, or is about to. One that has only waited, long, with nothing else going on, is not counted: GitHub can leave a
   // run waiting for ever (it happened), and the view would say "working" and refuse to start another. A wait behind a long run is normal.
@@ -502,14 +536,16 @@
     if (!auto || !site) return 'quiet';
     var states = site.chapters.map(stateOf);
     if (states.indexOf('stopped') >= 0) return 'needs';
-    return activeRun() || view.asking || states.indexOf('making') >= 0 || states.indexOf('queued') >= 0 ? 'work' : 'quiet';
+    return activeRun() || view.asking || states.indexOf('making') >= 0 || states.indexOf('inline') >= 0 || states.indexOf('queued') >= 0 ? 'work' : 'quiet';
   }
   function drawButton() {
     var have = auto && site ? site.chapters.filter(function (c) { return c.link; }).length : 0, all = auto && site ? site.chapters.length : 0;
     var around = 2 * Math.PI * 27, t = tone();
-    set(el.fabArc, 'stroke-dasharray', (all ? around * have / all : 0).toFixed(1) + ' ' + around.toFixed(1));
-    set(el.fabArc, 'data-empty', have ? null : 'true');
-    shown(el.dot, Boolean(auto) && t !== 'quiet');
+    // The ring says what is going on, not how far along: a turning piece while something is made, whole when it needs you or all is done.
+    var part = t === 'work' ? 0.26 : t === 'needs' || (all && have === all) ? 1 : 0;
+    set(el.fabArc, 'stroke-dasharray', (around * part).toFixed(1) + ' ' + around.toFixed(1));
+    set(el.fabArc, 'data-empty', part ? null : 'true');
+    shown(el.dot, Boolean(auto) && t === 'needs');
     set(el.fab, 'data-tone', t);
     set(el.fab, 'aria-label', 'Audiobooks' + (all ? ': ' + have + ' of ' + all + ' chapters complete' : '') + (auto ? (t === 'needs' ? ', needs you' : t === 'work' ? ', working' : ', resting') : ''));
   }
@@ -562,6 +598,8 @@
     } else if (state === 'queued') {
       s.kind = 'send'; s.word = running ? 'Starting' : 'Up next';
       s.where.push(mustQueue(job) ? 'Waits for a free slot' : soon);
+    } else if (state === 'inline') {
+      s.kind = 'wait'; s.word = 'In queue'; s.where.push(soon);
     } else if (step === 3) {
       s.kind = 'globe'; s.word = 'Adding to site'; s.where.push(soon);
     } else if (step === 2) {
@@ -618,6 +656,21 @@
     }
   }
 
+  // Under the ring: a dot for each of the first three in hand. Picking one shows that chapter on the ring.
+  function drawDots(s) {
+    var list = s.chapter ? s.list.slice(0, 3) : [];
+    var ids = list.map(function (c) { return c.id; }).join(',');
+    if (el.pager.dataset.now !== ids) {
+      el.pager.dataset.now = ids;
+      el.pager.replaceChildren.apply(el.pager, list.map(function (c) { return h('button', { type: 'button', 'data-do': 'pick', 'data-id': c.id, 'data-tip': c.title }); }));
+    }
+    Array.prototype.forEach.call(el.pager.children, function (b) {
+      var c = site.byId[b.getAttribute('data-id')]; if (!c) return;
+      classed(b, stateOf(c)); set(b, 'aria-pressed', String(c === s.chapter));
+      set(b, 'aria-label', c.title + '. ' + WORDS[stateOf(c)] + '.');
+    });
+  }
+
   function drawStage() {
     if (!auto) {
       var screen = view.finding && !view.trying ? 'finding' : 'setup';
@@ -647,15 +700,7 @@
     var where = s.where.filter(Boolean), signature = where.join('|');
     if (el.where.dataset.now !== signature) { el.where.dataset.now = signature; el.where.replaceChildren.apply(el.where, where.map(function (w) { return h('span', { text: w }); })); }
 
-    var ids = s.list.length > 1 ? s.list.slice(0, 10).map(function (c) { return c.id; }).join(',') : '';
-    if (el.pager.dataset.now !== ids) {
-      el.pager.dataset.now = ids;
-      el.pager.replaceChildren.apply(el.pager, ids ? s.list.slice(0, 10).map(function (c) { return h('button', { type: 'button', 'data-do': 'pick', 'data-id': c.id, 'aria-label': c.title, 'data-tip': c.title }); }) : []);
-    }
-    Array.prototype.forEach.call(el.pager.children, function (b) {
-      var c = site.byId[b.getAttribute('data-id')];
-      classed(b, c ? stateOf(c) : ''); set(b, 'aria-pressed', String(Boolean(s.chapter && c === s.chapter)));
-    });
+    drawDots(s);
     shown(el.act, Boolean(s.action));
     if (s.action) {
       var asked = retrying(s.chapter.id);
@@ -731,16 +776,17 @@
     // A finished chapter has the website read afresh, which makes new chapter and book objects: the shelves are pointed at those.
     el.cells.forEach(function (it) { it.chapter = site.byId[it.chapter.id]; });
     el.counts.concat(el.covers).forEach(function (it) { it.book = site.byId[it.book.chapters[0].id].book; });
+    var line = upNext();
     el.cells.forEach(function (it) {
       var state = stateOf(it.chapter);
-      var asked = retrying(it.chapter.id);
-      classed(it.node, 'ab-cell ' + state + (asked ? ' asked' : ''));
-      set(it.node, 'aria-label', it.chapter.book.name + ', chapter ' + it.chapter.num + ': ' + it.chapter.title + '. ' + WORDS[state] + (asked ? ', asked again' : '') + '.');
+      var asked = retrying(it.chapter.id), at = line.indexOf(it.chapter);
+      classed(it.node, 'ab-cell ' + state + (at >= 0 ? ' next' : '') + (asked ? ' asked' : ''));
+      set(it.node, 'aria-label', it.chapter.book.name + ', chapter ' + it.chapter.num + ': ' + it.chapter.title + '. ' + WORDS[state] + (at >= 0 ? ', up next' : '') + (asked ? ', asked again' : '') + '.');
     });
     el.counts.forEach(function (it) { put(it.node, count(it.book)); });
     el.covers.forEach(function (it) {
       var states = it.book.chapters.map(stateOf), have = it.book.chapters.filter(function (c) { return c.link; }).length;
-      var kind = states.indexOf('stopped') >= 0 ? 'stuck' : states.indexOf('making') >= 0 || states.indexOf('queued') >= 0 ? 'busy' : have === it.book.chapters.length ? 'full' : '';
+      var kind = states.indexOf('stopped') >= 0 ? 'stuck' : states.indexOf('making') >= 0 || states.indexOf('inline') >= 0 || states.indexOf('queued') >= 0 ? 'busy' : have === it.book.chapters.length ? 'full' : '';
       classed(it.node, 'ab-bk ' + kind);
       it.node.style.setProperty('--p', Math.round(100 * have / it.book.chapters.length) + '%');
       put(it.tally, count(it.book));
@@ -760,12 +806,11 @@
     var keys = [['done', 'Completed'], ['making', 'In Progress']];
     if (used.stopped) keys.push(['stopped', 'Needs you']);
     keys.push(['waiting', 'Queued']);
-    if (used.queued) keys.push(['queued', 'Up next']);
     if (used.redo) keys.push(['redo', 'To redo']);
     var legend = keys.map(function (k) { return k[0]; }).join();
     if (el.legend.dataset.now !== legend) { el.legend.dataset.now = legend; el.legend.replaceChildren.apply(el.legend, keys.map(function (k) { return h('span', {}, h('i', { class: k[0] }), k[1]); })); }
-    // covers do not show these three; they keep their room, so nothing moves
-    keys.forEach(function (k, i) { el.legend.children[i].classList.toggle('off', mode === 'tiles' && /^(waiting|queued|redo)$/.test(k[0])); });
+    // covers do not show these two; they keep their room, so nothing moves
+    keys.forEach(function (k, i) { el.legend.children[i].classList.toggle('off', mode === 'tiles' && /^(waiting|redo)$/.test(k[0])); });
   }
 
   /* ------------------------------------------------------------------ hover label, small card, message */

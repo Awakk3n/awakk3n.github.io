@@ -14,11 +14,11 @@ Create a topic, edit its details, upload files (split at `#`, `##` or not at all
 Clicking **Admin** opens it as a layer over the current page: no reload, the address bar shows `admin.html`, and Esc, the close button or the browser's Back button return you. If audio has been played on that page, or Google Analytics is running on it, Admin loads as a separate page instead, so those scripts cannot reach the token box. Analytics runs for every visitor of the live site, so to get the layer there, open any page once with `?analytics=off`. Leaving Admin signs you out.
 
 ## Audiobooks
-Once signed in, the round headphones button (bottom right) opens a full-page view. There is no second sign-in. The view finds the automation by itself: among the private repositories your token reaches, the one with a `jobs.json`. Its name is not stored here.
+Once signed in, the round headphones button (bottom right) opens a full-page view. Its ring is plain at rest, turns while something is made, and is whole when something needs you (red, with a dot) or every chapter is complete. There is no second sign-in. The view finds the automation by itself: among the private repositories your token reaches, the one with a `jobs.json`. Its name is not stored here.
 
 If the token does not reach it, the view shows nothing about any audiobook, only the steps: open [your GitHub tokens](https://github.com/settings/personal-access-tokens), add the automation repository to the token you sign in with, set **Contents** and **Actions** to read and write, save, and press **Check again** (or type the repository's name). If GitHub will not let you change the token, make a new one the same way and sign in with it.
 
-It shows what is being made now, what needs you, and every chapter as **Complete**, **In Progress**, **Queued** or **To redo**, as a list of shelves or as tiles. Buttons are pictures; resting the pointer on one names it. A chapter's small card can:
+It shows what is being made now, what needs you, and every chapter as **Complete**, **In Progress**, **Queued** or **To redo**, as a list of shelves or as tiles. Under the ring is a dot for each of the first three chapters in hand: filled while it is made, hollow while it waits. Pick one to see it on the ring. The older chapter NotebookLM is given next has a dashed outline on its shelf. Buttons are pictures; resting the pointer on one names it. A chapter's small card can:
 - **Play**: opens the chapter's page in a new tab, scrolls to the video and starts it. A browser may hold the sound until the player is tapped.
 - **Make next**, **Try again**, or **Open the video** when it is not on the site yet.
 

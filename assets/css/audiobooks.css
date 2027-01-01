@@ -21,7 +21,9 @@
 .ab-ringsmall .ab-arc { fill: none; stroke: var(--a1); stroke-width: 4; stroke-linecap: round; }
 .ab-ringsmall .ab-arc[data-empty] { opacity: 0; }
 .ab-dot { position: absolute; right: 1px; top: 1px; width: 13px; height: 13px; border-radius: 50%; background: var(--subtle); border: 3px solid var(--surface); }
-.ab-fab[data-tone="work"] .ab-dot { background: var(--a2); animation: ab-blink 1.6s ease-in-out infinite; }
+.ab-fab[data-tone="work"] .ab-arc { stroke: var(--a2); }
+.ab-fab[data-tone="work"] .ab-ringsmall { animation: ab-turn 1.6s linear infinite; }
+.ab-fab[data-tone="needs"] .ab-arc { stroke: var(--danger); }
 .ab-fab[data-tone="needs"] .ab-dot { background: var(--danger); animation: ab-blink 1s ease-in-out infinite; }
 body.has-audiobooks .site-footer { padding-bottom: 90px; }        /* so the button never covers the footer links */
 
@@ -92,15 +94,17 @@ html.ab-open { overflow: hidden; scrollbar-gutter: stable; }
 /* a tall, wide screen has room for a third line, so a long name is not cut short */
 @media (min-width: 1000px) and (min-height: 700px) { .ab-title { min-height: 3.84em; } .ab-name { -webkit-line-clamp: 3; } }
 .ab-where { margin: 0; max-width: 440px; min-height: 44px; display: flex; flex-wrap: wrap; justify-content: center; align-content: flex-start; gap: 0 16px; color: var(--muted); font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
-.ab-pager { min-height: 24px; margin-top: clamp(4px, 1.4vh, 14px); display: flex; justify-content: center; gap: 8px; }
+/* a dot for each of the first three in hand: filled while made, hollow while it waits */
+.ab-pager { min-height: 28px; margin-top: clamp(4px, 1.4vh, 14px); display: flex; justify-content: center; align-items: center; gap: 10px; }
 .ab-pager:empty { display: none; }
-.ab-pager button { width: 24px; height: 24px; padding: 0; display: grid; place-items: center; border: 0; background: none; cursor: pointer; }
-.ab-pager button::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--border-strong); transition: transform .15s; }
-.ab-pager button.making::before { background: var(--a2); }
-.ab-pager button.queued::before { background: transparent; box-shadow: inset 0 0 0 2px var(--a2); }
+.ab-pager button { width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border: 0; background: none; cursor: pointer; }
+.ab-pager button::before { content: ""; width: 11px; height: 11px; border-radius: 50%; background: var(--border-strong); transition: transform .15s; }
+.ab-pager button.making::before { background: var(--a2); box-shadow: 0 0 9px var(--a2); }
+.ab-pager button.inline::before { background: transparent; box-shadow: inset 0 0 0 2px var(--a2); }
+.ab-pager button.queued::before { background: transparent; box-shadow: inset 0 0 0 2px var(--a1); }
 .ab-pager button.stopped::before { background: var(--danger); }
 .ab-pager button.resting::before { background: var(--warning); }
-.ab-pager button[aria-pressed="true"]::before { transform: scale(1.5); }
+.ab-pager button[aria-pressed="true"]::before { transform: scale(1.55); }
 .ab-actions { min-height: 44px; margin-top: 4px; display: flex; align-items: center; justify-content: center; }
 .ab .ab-act { display: inline-flex; align-items: center; justify-content: center; min-height: 38px; padding: 6px 24px; border: 0; border-radius: var(--radius-ctl); background: var(--a1); color: var(--on-accent); font: 700 14px var(--font-head); text-decoration: none; cursor: pointer; }
 .ab-act:hover { filter: brightness(1.08); }
@@ -154,7 +158,10 @@ html.ab-open { overflow: hidden; scrollbar-gutter: stable; }
 .ab-spines .ab-cell:hover, .ab-spines .ab-cell:focus-visible { transform: translateY(-7px); filter: brightness(1.22); }
 .ab-spines .ab-cell.done, .ab-spines .ab-cell.redo { background: linear-gradient(transparent 6px, rgba(0, 0, 0, .25) 6px 8px, transparent 8px), linear-gradient(90deg, color-mix(in srgb, var(--a1), white 16%), color-mix(in srgb, var(--a1), black 14%)); box-shadow: none; }
 .ab-spines .ab-cell.redo::before { content: ""; position: absolute; left: 50%; top: -9px; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: var(--a3); }
-.ab-spines .ab-cell.queued { box-shadow: inset 0 0 0 2px var(--a2); }
+.ab-spines .ab-cell.inline { background: color-mix(in srgb, var(--a2) 30%, var(--ab-off)); box-shadow: inset 0 0 0 2px var(--a2); }
+/* up next: a dashed outline and no more */
+.ab-spines .ab-cell.next, .ab-nums .ab-cell.next { outline: 2px dashed var(--a1); outline-offset: -2px; }
+.ab-spines .ab-cell.waiting.next, .ab-spines .ab-cell.queued { background: color-mix(in srgb, var(--a1) 14%, var(--ab-off)); box-shadow: none; outline: 2px dashed var(--a1); outline-offset: -2px; }
 .ab-spines .ab-cell.stopped { background: var(--danger); box-shadow: 0 0 14px 2px rgba(242, 154, 138, .6); }
 .ab-spines .ab-cell.stopped::after { content: "!"; position: absolute; left: 0; right: 0; top: -14px; color: var(--danger); font: 800 13px/1 var(--font-head); }
 .ab-spines .ab-cell.resting { background: var(--warning); box-shadow: none; }
@@ -204,7 +211,6 @@ html.ab-open { overflow: hidden; scrollbar-gutter: stable; }
 .ab-legend i { width: 9px; height: 14px; border-radius: var(--radius-sm) var(--radius-sm) 0 0; background: var(--ab-off); box-shadow: inset 0 0 0 1px var(--border-strong); }
 .ab-legend i.done { background: var(--a1); box-shadow: none; }
 .ab-legend i.making { background: var(--a2); box-shadow: 0 0 8px var(--a2); }
-.ab-legend i.queued { box-shadow: inset 0 0 0 2px var(--a2); }
 .ab-legend i.redo { width: 7px; height: 7px; border-radius: 50%; background: var(--a3); box-shadow: none; }
 .ab-legend i.stopped { background: var(--danger); box-shadow: none; }
 
@@ -231,6 +237,7 @@ html.ab-open { overflow: hidden; scrollbar-gutter: stable; }
 @keyframes ab-blink { 50% { opacity: .38; } }
 @keyframes ab-eq { 0%, 100% { transform: scaleY(.25); } 50% { transform: scaleY(1); } }
 @keyframes ab-spin { to { transform: rotate(360deg); } }
+@keyframes ab-turn { from { transform: rotate(-90deg); } to { transform: rotate(270deg); } }
 @keyframes ab-fill { 0% { transform: scaleY(.06); opacity: 1; } 70% { transform: scaleY(1); opacity: 1; } 100% { transform: scaleY(1); opacity: 0; } }
 @keyframes ab-run { 0% { transform: translateX(0); opacity: 0; } 20%, 80% { opacity: 1; } 100% { transform: translateX(455%); opacity: 0; } }
 @keyframes ab-ripple { from { transform: scale(1); opacity: .8; } to { transform: scale(1.55); opacity: 0; } }

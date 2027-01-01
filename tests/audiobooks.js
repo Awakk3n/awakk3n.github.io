@@ -292,6 +292,50 @@ const where = (s, sel) => s.page.locator(sel).evaluate(e => { const r = e.getBou
     await s.ctx.close();
   }
 
+  {                                           // the button's ring says what is going on, not how far along
+    const ring = page => page.evaluate(() => { const f = document.querySelector('#audiobooks'), a = f.querySelector('.ab-arc'); return [f.dataset.tone, Math.round(100 * parseFloat(a.getAttribute('stroke-dasharray')) / (2 * Math.PI * 27)) + '%', getComputedStyle(f.querySelector('.ab-ringsmall')).animationName, f.querySelector('.ab-dot:not([hidden])') ? 'dot' : 'no dot'].join(', '); });
+    const idle = x => { Object.keys(x.auto.jobs).forEach(id => { if (x.auto.jobs[id].status !== 'done') delete x.auto.jobs[id]; }); x.auto.runs[0].created_at = new Date().toISOString(); };
+    const allDone = originals().filter(b => b.id === 1).map(b => Object.assign(b, { chapters: b.chapters.filter(c => LINKED.indexOf(c.id) >= 0) }));
+    for (const [want, why, o, before] of [
+      ['quiet, 0%, none, no dot', 'resting: a plain ring, though some chapters are complete', {}, idle],
+      ['work, 26%, ab-turn, no dot', 'while something is made: a piece that turns', {}, x => { Object.keys(x.auto.jobs).forEach(id => { if (x.auto.jobs[id].stopped) delete x.auto.jobs[id]; }); }],
+      ['needs, 100%, none, dot', 'when it needs you: a whole ring and a dot', {}, null],
+      ['quiet, 100%, none, no dot', 'when every chapter is complete: a whole ring', { books: allDone }, idle]
+    ]) {
+      const s = await ready(browser, o, before), got = await ring(s.page);
+      check(got === want, why + (got === want ? '' : ' (got ' + got + ')'));
+      await s.ctx.close();
+    }
+  }
+
+  {                                           // under the ring: a dot for each of three in hand; what comes next is marked on its shelf only
+    const held = (id, queued, older, minutes) => ({ status: 'generating', backlog: older, total: 1, notebooks: [id], ready: [], queued: queued ? [id] : undefined, when: queued ? 'later' : 'now', askedAt: new Date(Date.now() - minutes * 60000).toISOString(), lookFrom: new Date(Date.now() + 3600000).toISOString() });
+    const inHand = jobs => x => { Object.keys(x.auto.jobs).forEach(id => delete x.auto.jobs[id]); Object.assign(x.auto.jobs, jobs); x.auto.runs[0].created_at = new Date().toISOString(); };
+    const three = { 'book-1-ch-07': held('a', false, true, 50), 'book-1-ch-08': held('b', false, true, 40), 'book-1-ch-09': held('c', true, true, 30) };
+    const dots = page => page.locator('.ab-pager button').evaluateAll(list => list.map(d => d.dataset.id.slice(-5) + ':' + d.className).join());
+    const marked = page => page.locator('.ab-cell.next').evaluateAll(list => list.map(c => c.dataset.id).join());
+    let s = await ready(browser, {}, inHand(three)), page = s.page;
+    let got = await dots(page);
+    check(got === 'ch-07:making,ch-08:making,ch-09:inline', 'under the ring: two dots for what is being made and one for what waits at NotebookLM (' + got + ')');
+    got = await marked(page);
+    check(got === 'book-1-ch-06' && await page.evaluate(() => getComputedStyle(document.querySelector('.ab-cell.next'), '::after').content) === 'none', 'what comes next is outlined on its shelf, one bar and no arrow (' + got + ')');
+    const legend = await text(s, '.ab-legend');
+    check(!/Waiting at NotebookLM|Up next/.test(legend), 'and neither look has a line in the key (' + legend.replace(/\s*\n\s*/g, ', ') + ')');
+    await page.click('.ab-pager button >> nth=2');
+    check((await text(s, '.ab-word')) === 'In queue', 'a dot shows that chapter on the ring');
+    await s.ctx.close();
+
+    s = await ready(browser, {}, inHand(Object.assign({ 'book-1-ch-06': held('d', true, false, 1) }, three))); page = s.page;
+    got = await dots(page);
+    check(got === 'ch-07:making,ch-08:making,ch-09:inline', 'an upload asked behind them waits fourth: still three dots (' + got + ')');
+    check(await marked(page) === '' && await page.locator('.ab-cell.inline[data-id="book-1-ch-06"]').count() === 1, 'and shows on its own bar, with no older one marked as next');
+    await s.ctx.close();
+
+    s = await ready(browser, {}, inHand(Object.assign({ 'book-1-ch-06': { status: 'wanted' } }, { 'book-1-ch-07': three['book-1-ch-07'] }))); page = s.page;
+    check(await marked(page) === '' && await page.locator('.ab-cell.queued[data-id="book-1-ch-06"]').count() === 1, 'an upload still to be sent is the one outlined, and no other');
+    await s.ctx.close();
+  }
+
   {                                           // GitHub can leave a run waiting for ever: the view must not say it is working
     const s = await ready(browser, {}, x => { Object.keys(x.auto.jobs).forEach(id => { if (x.auto.jobs[id].stopped) delete x.auto.jobs[id]; });
       x.auto.runs.unshift({ id: 900, file: 'check.yml', started: Date.now(), created_at: new Date(Date.now() - 30 * 60000).toISOString(), status: 'queued', conclusion: null }); }), { page } = s;
@@ -403,7 +447,7 @@ const where = (s, sel) => s.page.locator(sel).evaluate(e => { const r = e.getBou
     check(used.every(k => k === 'transform' || k === 'opacity'), 'by size, position and see-through only');
     await sleep(900);
     await page.evaluate(() => { document.querySelector('.ab-core').dataset.seen = '1'; });
-    const b = Object.keys(s.auto.jobs).find(id => s.auto.jobs[id].status === 'generating' && !s.auto.jobs[id].stopped);
+    const b = await page.getAttribute('.ab-pager button[aria-pressed=true]', 'data-id');     // the one on the ring
     const current = await text(s, '.ab-name');
     s.auto.jobs[b].status = 'uploaded';
     await page.waitForFunction(() => document.querySelector('.ab-word').textContent === 'Adding to site', null, { timeout: 5000 });
