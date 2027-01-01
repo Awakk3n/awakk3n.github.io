@@ -10,7 +10,8 @@
      (Developer Policies III.I.7–9). So there is no lock-screen mode: mobile browsers also suspend
      embedded media when the screen locks or the tab is backgrounded, and that cannot be worked around.
    - It never downloads, caches or re-hosts audio (III.E.1).
-   - It talks to YouTube only after the reader presses Play (no thumbnail request, no API preload).
+   - It talks to YouTube only after the reader presses Play (no thumbnail request, no API preload): here, or on the
+     Admin page's play button, which asks for it with playNow. A browser may then hold the sound until the player is tapped.
 
    WHY THE PLAYER IS CREATED SYNCHRONOUSLY IN THE TAP
    iOS Safari and Android Chrome only allow unmuted playback that starts from a user gesture. The old
@@ -21,7 +22,7 @@
    blocks autoplay, onAutoplayBlocked (or a timeout) tells the reader to press play in the player —
    a tap inside the iframe is always a valid gesture.
 
-   Public API: window.FieldAudio.mount(panel, { chapterId, title, url, next }) */
+   Public API: window.FieldAudio.mount(panel, { chapterId, title, url, next, playNow }) */
 (function () {
   'use strict';
 
@@ -308,6 +309,7 @@
 
     window.addEventListener('pagehide', function () { if (started) savePosition(); });
     document.addEventListener('visibilitychange', function () { if (document.hidden && started) savePosition(); });
+    if (options.playNow) start();
   }
 
   window.FieldAudio = { mount: mount };

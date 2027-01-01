@@ -1,5 +1,11 @@
 # Changelog
 
+## 2027-01-01 — Audiobooks on the Admin page
+- A round headphones button, once signed in, opens a full-page view of the audiobook automation. It uses the Admin sign-in (the token also needs the automation's repository) and finds the automation by itself.
+- It shows what is being made, what needs you, and every chapter as Complete, In Progress, Queued or To redo, as shelves or tiles, and can start a look, make a chapter next and retry a stopped one.
+- Play on a chapter opens its page in a new tab, at the video, and starts it.
+- The site's particle field and pointer glow move into the view while it is open; there it behaves as on a page's opening screen, and answers taps anywhere.
+
 ## 2026-12-29 — Behaviour events
 - Google Analytics now records time per chapter section, use of the page controls, the search boxes on the home, volume and reference pages, and errors. The privacy page says so.
 - Links from the Share button are tagged, so visits from them can be told apart.

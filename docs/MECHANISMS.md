@@ -21,10 +21,10 @@ Chapter ids look like `book-1-ch-03` and are permanent. Old Book 3 ids (`book-3-
 The index holds the entries and a word-to-entry map. The query is split into words, all words must match, title matches rank higher, and up to 80 results are shown. Nothing is sent anywhere.
 
 ## Stored data
-Kept only in the reader's browser (`localStorage`): theme, reading progress, bookmarks, notes, last chapter, text size, audio positions, practice scores. It does not sync between devices; Study desk can export and import it.
+Kept only in the reader's browser (`localStorage`): theme, reading progress, bookmarks, notes, last chapter, text size, audio positions, practice scores. It does not sync between devices; Study desk can export and import it. The Admin page also remembers the Audiobooks list-or-tiles choice, and Play there leaves a one-time note (`field-listen`) that the chapter page reads and removes.
 
 ## Chapter audio
-YouTube is not contacted until the reader presses Play. The official player then appears in the page, at least 200×200 and never covered. Because of YouTube's rules there is no background or lock-screen listening; that would need self-hosted audio files.
+YouTube is not contacted until the reader presses Play, here or on the Admin page's Audiobooks view (a note under a minute old). The official player then appears in the page, at least 200×200 and never covered. Because of YouTube's rules there is no background or lock-screen listening; that would need self-hosted audio files.
 
 ## Analytics
 `assets/js/analytics.js` loads Google Analytics 4 (`G-BZJ4KCRK45`) on every public page of `awakk3n.github.io`, with no consent banner. It does nothing on localhost, inside a frame, or on `admin.html` (which does not include it). Open any page with `?analytics=off` to leave your own browser out, and `?analytics=on` to count it again; the choice is stored as `field-analytics-off`. What is collected is described on the privacy page; keep it true when adding an event.
@@ -60,4 +60,4 @@ In GA4, `search_term`, `method` and `percent_scrolled` are built in. Register `c
 `index.html` carries the `google-site-verification` tag; removing it un-verifies the site. `scripts/package-site.js` writes `sitemap.xml` into the deployed site from the catalogue (chapters, volume pages, references; complete books are left out as duplicates). `robots.txt` points crawlers to it.
 
 ## Particle field
-`particles.js` draws one canvas behind every page, plus the pointer glow. It starts after the page has loaded, lowers its detail on slow devices, and keeps each particle in place across resizes and theme changes.
+`particles.js` draws one canvas behind every page, plus the pointer glow. It starts after the page has loaded, lowers its detail on slow devices, and keeps each particle in place across resizes and theme changes. A full-page pop-up can borrow it (`FieldParticles.host`): the canvas and glow move inside, fit the pop-up, and behave as on an opening screen, until it is handed back.

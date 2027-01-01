@@ -14,7 +14,7 @@
    One fixed canvas behind every page (pointer-events: none: it never blocks a click, a selection or scrolling). It starts after the page has
    loaded, on an idle callback, and fades in.
 
-   Public API: FieldParticles.setVolume(1..n; 4+ reuse the 3 hubs in turn) · .pulse(0..n) · .pause() · .resume() · .stats() */
+   Public API: FieldParticles.setVolume(1..n; 4+ reuse the 3 hubs in turn) · .pulse(0..n) · .pause() · .resume() · .host(element) · .stats() */
 (function () {
   'use strict';
   if (!window.HTMLCanvasElement) return;
@@ -44,13 +44,15 @@
   var pageKind = document.body.classList.contains('reader-body') ? 'reader' : 'other';
   var hero = document.querySelector('.hero, .page-hero, .reader-chapter-hero');
   var BODY = pageKind === 'reader' ? .04 : .06, HERO = .82;      // field strength: the hero (a touch below full) and the body (translucent)                 // strength of the field below the hero (translucent)
-  var MAX_BORN = 90, MAX_DEG = 6, HARD_CAP = 560, INTERACTIVE = 'a, button, input, select, textarea, label, summary, kbd, [role="button"]';
+  var MAX_BORN = 90, MAX_DEG = 6, HARD_CAP = 560, INTERACTIVE = 'a, button, input, select, textarea, label, summary, kbd, [role="button"], [data-field-quiet]';
   var W = 1, H = 1, dpr = 1, t = 0, dark = true, rgb = ['130,224,202', '136,169,255', '243,189,117'], pts = [];
   var rv = new Float32Array(0), hw = new Float32Array(0), ef = new Float32Array(0), deg = new Uint8Array(0), nxt = new Int32Array(0), head = new Int32Array(0);
   var P = { x: -999, y: -999, gx: -999, gy: -999, active: false, touch: false, a: 0 };
   var scrollY = window.pageYOffset || 0, lastScroll = scrollY, heroBottom = 600, heroTop = 0, hubs = [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }];
   var hoverGroup = -1, volumeFocus = -1, focusE = [0, 0, 0], flashes = [], sparks = [], pending = [], motes = [], bornNow = 0, forces = [], gusts = [], nextGust = 1500, taps = 0, lastTap = -1e9, lastBirth = 0, wantBase = 0, edgeCount = 0;
   var reduced = !!(motionQuery && motionQuery.matches), booted = false, destroyed = false, paused = false, raf = 0, last = 0, cost = 0, fps = 60;
+  // while a pop-up borrows the field: where it came from, where the canvas now sits in the window, and a finger waiting to be a tap
+  var home = null, from = { x: 0, y: 0 }, press = null;
   var BS = []; for (var q = 0; q < 18; q++) BS.push([]);
   var LT = [], nl = 0, PB = [], SB = [], SKB = [], SKH = [], SKSTEP = .045, skipFrame = false, nextLife = 4000, settling = false, stepN = 0, heroDoc = { top: 0, left: 0, w: 1, h: 1, at: -1e9 };
   for (q = 0; q < 48; q++) PB.push([]); for (q = 0; q < 12; q++) SB.push([]); for (q = 0; q < 24; q++) { SKB.push([]); SKH.push([]); }
@@ -80,6 +82,7 @@
     ensure(pts.length);
   }
   function geometry(force) {
+    if (home) { heroTop = 0; heroBottom = H; for (var h = 0; h < 3; h++) { hubs[h].x = HUBF[h][0] * W; hubs[h].y = HUBF[h][1] * H; } return; }      // in a pop-up there is no body below: all of it is hero
     if (!hero) { heroBottom = 0; return; }
     if (force || t - heroDoc.at > 1500) { var r = hero.getBoundingClientRect(), sy = window.pageYOffset || 0; heroDoc.top = r.top + sy; heroDoc.left = r.left; heroDoc.w = r.width; heroDoc.h = r.height; heroDoc.at = t; }
     heroTop = heroDoc.top - scrollY; heroBottom = heroTop + heroDoc.h;
@@ -233,7 +236,7 @@
   // Now and then, somewhere in the hero, a star dies or a small quiet bang gives birth to a few particles, so the field keeps living and its
   // count stays around the target (deaths are regrown by the normal population, births fade out by themselves).
   function lifeEvent() {
-    if (settling || !hero || heroBottom < 120 || heroTop > H - 120) return;
+    if (settling || !(hero || home) || heroBottom < 120 || heroTop > H - 120) return;
     var y0 = Math.max(50, heroTop + 30), y1 = Math.min(H - 50, heroBottom - 30); if (y1 - y0 < 60) return;
     var alive = 0, cands = [], i, p;
     for (i = 0; i < pts.length; i++) { p = pts[i]; if (p.die || p.boom || p.drain) continue; alive++; if (p.fade > .8 && p.y > y0 && p.y < y1 && p.x > 40 && p.x < W - 40) cands.push(p); }
@@ -265,7 +268,7 @@
       p = pts[i]; var m = 0;
       for (j = 0; j < nl; j++) { var L = LT[j], lx = p.x - L.x, ly = p.y - L.y, ld = lx * lx + ly * ly; if (ld >= L.R2) continue; var lq = 1 - Math.sqrt(ld) / L.R, lv = lq * Math.sqrt(lq) * L.w; if (lv > m) m = lv; }
       for (j = 0; j < forces.length; j++) { var Fw = forces[j]; if (Fw.rf > 6 && Fw.t0 + Fw.dur > t) { var wx = p.x - Fw.x, wy = p.y - Fw.y, wd2 = Math.abs(Math.sqrt(wx * wx + wy * wy) - Fw.rf); if (wd2 < 45) { var wl = (1 - wd2 / 45) * .55 * Math.max(0, 1 - Fw.rf / (Fw.R * 1.1 + 1)); if (wl > m) m = wl; } } }      // the network glimmers where the wave passes
-      rv[i] = m; hw[i] = BODY + (HERO - BODY) * clamp((heroBottom - p.y) / 150, 0, 1);      // hero = HERO, body = translucent
+      rv[i] = m; hw[i] = home ? HERO : BODY + (HERO - BODY) * clamp((heroBottom - p.y) / 150, 0, 1);      // hero = HERO, body = translucent
       ef[i] = clamp(Math.min(p.x, W - p.x, p.y, H - p.y) / 70, 0, 1) * p.fade; deg[i] = 0;
     }
     // neighbour search on a grid, with a cap on links per particle: dense clusters stay legible and the cost stays bounded
@@ -371,14 +374,14 @@
     // the small cursor glow: a compositor layer (transform + opacity only)
     var R = Math.round(clamp(W * .19, 105, 190) * .9);
     if (cursorEl._r !== R) { cursorEl._r = R; cursorEl.style.width = cursorEl.style.height = R * 2 + 'px'; }
-    cursorEl.style.opacity = (still ? 0 : P.a).toFixed(3); cursorEl.style.transform = 'translate3d(' + (P.gx - R).toFixed(1) + 'px,' + (P.gy - R).toFixed(1) + 'px,0)';
+    cursorEl.style.opacity = (still ? 0 : P.a).toFixed(3); cursorEl.style.transform = 'translate3d(' + (P.gx + from.x - R).toFixed(1) + 'px,' + (P.gy + from.y - R).toFixed(1) + 'px,0)';
   }
 
   /* ----------------------------------------------------------------- loop */
   function tick(now) {
     raf = 0; if (destroyed || paused || document.hidden || reduced) return;
     // the hero is off screen and nothing is playing: the field is only a faint backdrop, so every other frame is skipped
-    if ((!hero || heroBottom < -60) && !sparks.length && !pending.length && !forces.length && !motes.length && (skipFrame = !skipFrame)) { raf = requestAnimationFrame(tick); return; }
+    if (!home && (!hero || heroBottom < -60) && !sparks.length && !pending.length && !forces.length && !motes.length && (skipFrame = !skipFrame)) { raf = requestAnimationFrame(tick); return; }
     var dt = Math.min(now - (last || now), 50) || 16.7; last = now; t += dt; frameK = dt / 16.7;
     geometry(); var t0 = performance.now(); step(dt); render(false); cost += (performance.now() - t0 - cost) * .08; fps += (1000 / dt - fps) * .05;
     raf = requestAnimationFrame(tick);
@@ -390,14 +393,24 @@
   function settle() { settling = true; for (var i = 0; i < 240; i++) { t += 16.7; step(16.7); } settling = false; edges.clear(); nextLife = t + 3000; }
 
   /* ---------------------------------------------------------------- input */
-  window.addEventListener('pointermove', function (e) { if (reduced) return; P.x = e.clientX; P.y = e.clientY; P.touch = e.pointerType === 'touch'; P.active = true; }, { passive: true });
+  // where the pointer is on the field: the window's own coordinates, or the canvas's while a pop-up has it
+  function point(e) {
+    if (home) { var r = canvas.getBoundingClientRect(); from.x = r.left; from.y = r.top; } else from.x = from.y = 0;
+    P.x = e.clientX - from.x; P.y = e.clientY - from.y; P.touch = e.pointerType === 'touch'; P.active = true;
+  }
+  window.addEventListener('pointermove', function (e) { if (!reduced) point(e); }, { passive: true });
   window.addEventListener('pointerdown', function (e) {
-    if (reduced || !booted) return; P.x = e.clientX; P.y = e.clientY; P.touch = e.pointerType === 'touch'; if (P.touch) { P.gx = P.x; P.gy = P.y; } P.active = true;
-    var inHero = hero && e.clientY < heroBottom && e.clientY > heroTop;
-    if (inHero && !(e.target.closest && e.target.closest(INTERACTIVE)) && !(window.getSelection && String(window.getSelection()))) tap(e.clientX, e.clientY);   // taps only in the hero: never while reading
+    if (reduced || !booted) return; point(e); if (P.touch) { P.gx = P.x; P.gy = P.y; }
+    var inHero = home ? P.x >= 0 && P.x <= W && P.y >= 0 && P.y <= H : hero && e.clientY < heroBottom && e.clientY > heroTop;
+    if (!inHero || (e.target.closest && e.target.closest(INTERACTIVE)) || (window.getSelection && String(window.getSelection()))) return;      // taps only in the hero: never while reading
+    if (home && P.touch) press = { x: P.x, y: P.y };      // a swipe scrolls the pop-up: only a finger that stays put is a tap
+    else tap(P.x, P.y);
   }, { passive: true });
-  window.addEventListener('pointerup', function (e) { if (e.pointerType === 'touch') P.active = false; }, { passive: true });
-  window.addEventListener('pointercancel', function () { P.active = false; }, { passive: true });
+  window.addEventListener('pointerup', function (e) {
+    if (press && Math.abs(e.clientX - from.x - press.x) < 12 && Math.abs(e.clientY - from.y - press.y) < 12) tap(press.x, press.y);
+    press = null; if (e.pointerType === 'touch') P.active = false;
+  }, { passive: true });
+  window.addEventListener('pointercancel', function () { press = null; P.active = false; }, { passive: true });
   document.documentElement.addEventListener('mouseleave', function () { P.active = false; });
   window.addEventListener('scroll', function () { scrollY = window.pageYOffset || 0; }, { passive: true });
   var resizeTimer = 0; window.addEventListener('resize', function () { clearTimeout(resizeTimer); resizeTimer = setTimeout(function () { if (!booted) return; size(); geometry(true); if (reduced) stillFrame(); }, 120); });
@@ -426,6 +439,16 @@
     setVolume: function (id) { volumeFocus = id >= 1 ? (Math.floor(id) - 1) % 3 : -1; },      // volumes beyond the third reuse the three hubs in turn
     pulse: function (g) { if (g >= 0) { g = Math.floor(g) % 3; flashes.push({ x: hubs[g].x, y: hubs[g].y, a: 1 }); } },
     pause: function () { paused = true; halt(); }, resume: function () { paused = false; start(); },
+    // A full-screen pop-up borrows the field and the pointer's glow (a shadow on the light theme), and gives them back by calling this with nothing.
+    // While borrowed, the field fits the pop-up and all of it behaves as the hero does: full strength, and it answers taps anywhere.
+    host: function (into) {
+      if (into) { if (!home) home = { parent: canvas.parentNode, next: canvas.nextSibling }; into.insertBefore(canvas, into.firstChild); into.insertBefore(lightsEl, canvas); }
+      else if (home) { home.parent.insertBefore(canvas, home.next && home.next.parentNode === home.parent ? home.next : null); home.parent.insertBefore(lightsEl, canvas); home = null; }
+      else return;
+      press = null; from.x = from.y = 0; P.active = false; P.a = 0; P.gx = P.gy = -999;
+      if (booted) { size(); geometry(true); }
+      if (reduced) stillFrame();
+    },
     stats: function () { var h = !!hero && heroBottom > 0 && heroTop < window.innerHeight; return { tier: 'full', particles: pts.length, links: edgeCount, maxLink: Math.round(maxLink), heroVisible: h, reduced: reduced, canvas: [canvas.width, canvas.height], costMs: +cost.toFixed(2), frameMs: +(1000 / Math.max(fps, 1)).toFixed(1), bursts: taps, focus: volumeFocus, hover: hoverGroup }; }
   };
 })();

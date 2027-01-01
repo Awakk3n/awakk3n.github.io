@@ -21,6 +21,7 @@
     "test:admin-home": "node admin-home.js",
     "test:admin-look": "node admin-look.js http://localhost:8080",
     "test:admin-axe": "node admin-axe.js http://localhost:8080",
+    "test:audiobooks": "node audiobooks.js http://localhost:8080",
     "test:preview": "node preview.js",
     "test:layout": "node layout.js http://localhost:8080"
   },

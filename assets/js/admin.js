@@ -101,7 +101,7 @@
     var m = e.message;
     if (e.status === 0) return m;
     if (e.status === 401) return 'GitHub did not accept the token (it may be mistyped, expired or revoked). GitHub said: ' + m;
-    if (e.status === 403) return 'GitHub refused this: the token is not allowed to do it. It needs "Contents: read and write" and "Actions: read" for this repository only. GitHub said: ' + m;
+    if (e.status === 403) return 'GitHub refused this: the token is not allowed to do it. It needs "Contents: read and write" and "Actions: read" on this repository. GitHub said: ' + m;
     if (e.status === 404) return 'GitHub says "Not Found": the repository name may be wrong, or the token cannot see that repository. GitHub said: ' + m;
     if (e.status === 409) return 'GitHub refused to change the branch: ' + m + '. The branch may be protected (it only accepts pull requests). Nothing was published.';
     if (e.status === 422 && /fast forward/i.test(m)) return 'The branch changed while you were working (a fast-forward was not possible), so GitHub refused. Nothing was published. Reload from GitHub and check again.';
@@ -166,7 +166,7 @@
 
   function startPractice() {
     S.error = ''; S.stage = 'loading'; render(); say('Starting practice mode…');
-    loadScript('tests/fake-github.js').then(function () {
+    loadScript('tests/fake-github.js').then(function () { return loadScript('tests/fake-automation.js'); }).then(function () {
       function text(p) { return fetch(p, { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('Could not read ' + p + ' from this server.'); return r.text(); }).then(function (t) { return t.replace(/\r\n/g, '\n'); }); }
       var files = {}, names = ['books.json', 'assets/data/audio-links.js', 'resources/04_glossary.md', 'assets/data/resource-data.js'];
       return Promise.all(names.map(function (p) { return text(p).then(function (t) { files[p] = t; }); })).then(function () {
@@ -178,6 +178,7 @@
       });
     }).then(function (files) {
       fake = window.FakeGitHub.create({ owner: 'practice', repo: 'site', branch: 'main', files: files });
+      practiceAutomation = window.FakeAutomation.create({ books: files['books.json'], audio: files['assets/data/audio-links.js'], readAudio: I.readAudio });
       token = null; S = freshState(); S.mode = 'practice'; S.repo = 'practice/site';
       return enter();
     }).catch(function (e) { S = freshState(); S.error = 'Practice mode could not start: ' + explain(e) + ' (It needs tests/fake-github.js, which is only there when you run the site from the repository folder.)'; render(); });
@@ -322,7 +323,24 @@
     else if (S.stage === 'publishing') renderPublish();
     else renderMain();
     syncBackdrop();
+    syncAudiobooks();
     syncLinks();
+  }
+
+  /* ---- the Audiobooks view (assets/js/audiobooks.js) is there while signed in. It asks GitHub through this page, and is never given the token. */
+  var practiceAutomation = null;
+  function syncAudiobooks() {
+    var view = window.FieldAudiobooks; if (!view) return;
+    if (S.stage !== 'main' && S.stage !== 'publishing') { view.detach(); return; }
+    var from = S.repo, at = S.branch;
+    view.attach({
+      repo: fake ? '' : from,
+      owner: fake ? '' : from.split('/')[0],
+      send: api,
+      read: function (path) { return api('GET', '/repos/' + from + '/contents/' + path + '?ref=' + encodeURIComponent(at), null, true); },
+      practice: fake ? practiceAutomation : null,
+      pollMs: LOCAL && new URLSearchParams(location.search).get('poll') ? POLL_MS : 0
+    });
   }
 
   /* Links go where they say, in this tab. Opened as a layer, they must move the whole window, not just the layer. */
@@ -356,7 +374,7 @@
       else { go.disabled = true; go.textContent = 'Signing in…'; err.hidden = true; }
     } },
       field('repo', 'Repository', repo), field('token', 'GitHub token', tok),
-      h('p', { class: 'admin-small admin-muted', id: 'token-help', text: 'A fine-grained token for this repository: Contents read and write, Actions read. Kept in memory only.' }), go);
+      h('p', { class: 'admin-small admin-muted', id: 'token-help', text: 'A fine-grained token for this repository: Contents read and write, Actions read. For Audiobooks, add the automation repository to it, with Actions read and write. Kept in memory only.' }), go);
     var dlg = h('dialog', { class: 'admin-dialog', id: 'signin', 'aria-labelledby': 'signin-title' },
       h('div', { class: 'a-dialog-head' }, h('h2', { id: 'signin-title', text: 'Sign in' }), h('button', { class: 'a-close', type: 'button', id: 'signin-close', 'aria-label': 'Close and go back', text: '✕', onclick: goBack })),
       err, form,

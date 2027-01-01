@@ -181,7 +181,7 @@ const topicTitles = gh => JSON.parse(gh.headFiles()['books.json']).filter(b => b
     check(gh.log.length > 3 && gh.log.slice(wrongTry).every(r => r.headers.authorization === 'Bearer ' + TOKEN), 'every request to GitHub after sign-in carried the token');
     check(s.requests.filter(r => !/^https:\/\/api\.github\.com\//.test(r.url)).every(r => r.url.startsWith(base) && !r.auth), 'the token went nowhere but api.github.com; every other request was to this site');
     check(s.requests.every(r => r.url.startsWith(base) || r.url.startsWith('https://api.github.com/')), 'the page contacted no other address');
-    check(!s.requests.some(r => !r.framed && /\/(books\.json|assets\/data\/audio-links\.js|chapters\/|resources\/)/.test(r.url.replace(base, '/'))), 'repository files were read from GitHub at the commit, not from the live website');
+    check(!s.requests.some(r => !r.framed && !r.url.startsWith('https://api.github.com/') && /\/(books\.json|assets\/data\/audio-links\.js|chapters\/|resources\/)/.test(r.url.replace(base, '/'))), 'repository files were read from GitHub at the commit, not from the live website');
     check(gh.log.some(r => /\/git\/trees\//.test(r.path)) && gh.log.some(r => /\/git\/blobs\//.test(r.path)), 'it read the commit\'s tree and files through the git API');
     const opts = await page.locator('#topic option').evaluateAll(os => os.map(o => ({ v: o.value, d: o.disabled, t: o.textContent })));
     check(opts.filter(o => /\(original book\)$/.test(o.t) && !o.d).length === 3, 'the three original books are listed, for order and audio links only');

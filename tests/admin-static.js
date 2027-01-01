@@ -59,7 +59,7 @@ check(pages.every(f => !/admin/i.test(read(f).replace(/<meta[^>]*>/gi, '').split
 const assets = ['js', 'data'].flatMap(d => fs.readdirSync(path.join(root, 'assets', d)).map(f => d + '/' + f)).filter(f => /\.js$/.test(f) && f !== 'js/admin.js');
 // app.js is allowed only the lines that open the admin page as a layer (or note which page the Admin link was clicked on)
 const noted = t => ['a[href="admin.html"]', "link.setAttribute('href', 'admin.html')", "adminFrame.src = 'admin.html#embed'", "window.location.href = 'admin.html'", "'', 'admin.html')"].reduce((s, x) => s.split(x).join(''), t);
-check(assets.every(f => !/admin\.(html|js)|fake-github/.test(noted(read('assets/' + f)))), 'no other script refers to admin.html (apart from app.js noting the clicked page), admin.js or the practice fake');
+check(assets.every(f => !/admin\.(html|js)|fake-github|fake-automation/.test(noted(read('assets/' + f)))), 'no other script refers to admin.html (apart from app.js noting the clicked page), admin.js or the practice fakes');
 const data = ['books.json', 'scripts/build_site_data.py'].filter(f => fs.existsSync(path.join(root, f)));
 check(data.every(f => !/admin\.html/.test(read(f))), 'the catalogue and the builder do not list admin.html as a page (no search index entry, no menu entry)');
 
@@ -67,7 +67,7 @@ check(data.every(f => !/admin\.html/.test(read(f))), 'the catalogue and the buil
 const pkg = read('scripts/package-site.js');
 check(/'admin\.html'/.test(pkg), 'the package check insists that admin.html is in the deployed site');
 check(/['"]tests['"]/.test(pkg), 'the package script leaves tests/ (and so the practice fake) out of the deployed site');
-check(/tests\/fake-github\.js/.test(js) && fs.existsSync(path.join(root, 'tests/fake-github.js')), 'practice mode loads the fake from tests/fake-github.js, and only on localhost');
+check(['tests/fake-github.js', 'tests/fake-automation.js'].every(f => js.indexOf(f) >= 0 && fs.existsSync(path.join(root, f))), 'practice mode loads the two fakes from tests/, and only on localhost');
 check(/var LOCAL = \/\^\(localhost\|127\\\.0\\\.0\\\.1\|\\\[::1\\\]\)\$\/\.test\(location\.hostname\);/.test(code) && /LOCAL \? h\(/.test(code), 'the practice button exists only when the host is localhost');
 
 // ---- the page is built from the site's own parts, and the extra scripts are ours and do nothing risky
@@ -84,12 +84,31 @@ check(/h\('dialog', \{ class: 'admin-dialog', id: 'signin'/.test(code) && /showM
 check(!/target = '_blank'/.test(code.replace(/h\('a', \{ href: url[^}]*\}/, '')) && /a\.target = '_top'/.test(code), 'links to other pages stay in this tab (from the layer they move the whole window)');
 check(/window\.YT \|\| document\.querySelector\('script\[src\*="youtube\.com"\]'\)/.test(read('assets/js/app.js')), 'the layer is not used on a page where YouTube\'s script is running');
 const scripts = []; html.replace(/<script\s+src="([^"]+)"/g, (m, u) => { scripts.push(u); });
-check(scripts.join() === 'assets/js/theme-init.js,assets/js/particles.js,assets/data/library-data.js,assets/js/app.js,assets/js/import-core.js,assets/js/preview.js,assets/js/admin.js', 'the page loads only these scripts, all from this site: ' + scripts.join(', '));
+check(scripts.join() === 'assets/js/theme-init.js,assets/js/particles.js,assets/data/library-data.js,assets/js/app.js,assets/js/import-core.js,assets/js/preview.js,assets/js/audiobooks.js,assets/js/admin.js', 'the page loads only these scripts, all from this site: ' + scripts.join(', '));
 const stripped = strip(read('assets/js/preview.js'));
 check(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\s*\(|new Function|DOMParser|createContextualFragment|srcdoc|javascript:/.test(stripped), 'preview.js never builds HTML or runs text: it only creates elements and text nodes');
 check(!/\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon|localStorage|sessionStorage|indexedDB|document\.cookie|\.src\s*=|setAttribute\(\s*['"](?:href|src|srcdoc|style|on)/i.test(stripped), 'preview.js never touches the network or storage and never sets an href, src, style or handler');
 check(!/setAttribute\(\s*['"]style|\.cssText|\bstyle\s*=\s*['"]/.test(code) && !/ style="/.test(html), 'admin.html and admin.js set no inline style attributes (the policy would refuse them)');
 check(!/<img|<iframe|<link[^>]+(?:preconnect|dns-prefetch)/.test(html), 'admin.html loads no images, frames or remote hints');
+
+// ---- the Audiobooks view: the private automation, reached with the same sign-in, under the same promises
+const ab = read('assets/js/audiobooks.js'), abCss = read('assets/css/audiobooks.css');
+const abCode = strip(ab).split("'http://www.w3.org/2000/svg'").join("''");            // the name of the SVG language, not an address anything connects to
+const abHosts = new Set(); [abCode, abCss].forEach(t => t.replace(/https?:\\?\/\\?\/([A-Za-z0-9-]+(?:\\?\.[A-Za-z0-9-]+)+)/g, (m, h) => { abHosts.add(h.replace(/\\/g, '')); }));
+check([...abHosts].every(h => allowed.indexOf(h) >= 0), 'audiobooks: the only addresses mentioned are ' + allowed.join(', ') + ' (found: ' + [...abHosts].join(', ') + ')');
+check(!/@import|url\(\s*['"]?https?:/.test(abCss), 'audiobooks: the stylesheet imports nothing from outside');
+check(!/sessionStorage|indexedDB|document\.cookie|caches\.|history\.(?:push|replace)State|location\.(?:hash|search)/.test(abCode), 'audiobooks: nothing in session storage, cookies, caches, history or the address bar');
+check((abCode.match(/localStorage\.(?:get|set)Item\(VIEW_KEY\b/g) || []).length === 2 && (abCode.match(/localStorage\.setItem\(LISTEN_KEY, JSON\.stringify\(\{ id: id, at: Date\.now\(\) \}\)\)/g) || []).length === 1 && (abCode.match(/localStorage/g) || []).length === 3 && /var VIEW_KEY = 'field-audiobooks-view', LISTEN_KEY = 'field-listen';/.test(abCode), 'audiobooks: the only things kept in the browser are list or tiles, and a note of which chapter to play');
+check(/readJSON\('field-listen', null\)/.test(read('assets/js/reader.js')) && /localStorage\.removeItem\('field-listen'\)/.test(read('assets/js/reader.js')), 'the chapter page uses that note once and throws it away');
+check(!/authorization|Bearer|\btoken\b/i.test(abCode), 'audiobooks: this script never handles the key: no header and no token in it');
+check(!/\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon|EventSource/.test(abCode), 'audiobooks: it connects to nothing itself; GitHub is reached through the Admin page');
+check(/send: api,/.test(code) && !/\btoken\b/.test((/view\.attach\(\{[\s\S]*?\}\);/.exec(code) || ['token'])[0]), 'audiobooks: admin.js hands over its request function, never the token');
+check(!/console\.(?:log|info|debug|warn|error)/.test(abCode), 'audiobooks: nothing is written to the console');
+check(!/['"](?:DELETE|PATCH)['"]/.test(abCode) && (abCode.match(/'PUT'/g) || []).length === 1 && (abCode.match(/'POST'/g) || []).length === 1 && /call\('PUT', base \+ '\/enable'\)/.test(abCode) && /call\('POST', base \+ '\/dispatches', body\)/.test(abCode), 'audiobooks: the only changes it can ask for are switching a workflow on and starting it');
+check(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\s*\(|new Function|setTimeout\(\s*['"`]|srcdoc|javascript:/.test(abCode), 'audiobooks: text is only ever added with textContent and text nodes');
+check(!/setAttribute\(\s*['"]style|\.cssText|\bstyle\s*=\s*['"]/.test(abCode), 'audiobooks: no inline style attributes (the policy would refuse them)');
+// written so that the private repository is not named here either: every repository address is built from what GitHub answers
+check([ab, js].every(t => !/\/repos\/[A-Za-z0-9_]/.test(t)) && [ab, abCss, js, html].every(t => !/Awakk3n\/(?!awakk3n\.github\.io)[A-Za-z0-9_]/i.test(t)), 'no other repository is named anywhere in the published page');
 
 console.log('\n' + passed + ' passed, ' + failed.length + ' failed' + (failed.length ? ': ' + failed.join('; ') : ''));
 process.exit(failed.length ? 1 : 0);

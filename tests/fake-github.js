@@ -63,9 +63,15 @@
       log.push({ method: method, path: p + u.search, body: body, headers: headers || {} });
       var bad = authFail(headers); if (bad) return bad;
       var base = '/repos/' + owner + '/' + repo, m;
+      // the repositories this key reaches: the Audiobooks view looks through them for the private automation
+      if (p === '/user/repos' && method === 'GET') return json(200, [{ full_name: owner + '/' + repo }]);
       if (p !== base && p.indexOf(base + '/') !== 0) return json(404, { message: 'Not Found' });
       var rest = p.slice(base.length);
 
+      if ((m = /^\/contents\/(.+)$/.exec(rest)) && method === 'GET') {
+        var file = api.fileAt(api.head(), decodeURIComponent(m[1]));
+        return file === undefined ? json(404, { message: 'Not Found' }) : text(200, file);
+      }
       if (rest === '' && method === 'GET') return json(200, { full_name: owner + '/' + repo, default_branch: branch, private: false, permissions: { admin: false, push: api.pushAccess, pull: true }, html_url: 'https://github.com/' + owner + '/' + repo });
       if (/^\/git\/ref\/heads\/(.+)$/.test(rest) && method === 'GET') {
         var name = decodeURIComponent(/^\/git\/ref\/heads\/(.+)$/.exec(rest)[1]), s = refs['heads/' + name];

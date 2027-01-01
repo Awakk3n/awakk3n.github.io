@@ -24,6 +24,7 @@
   var DEPTH_MARKS = [25, 50, 75], depthSent = 0;       // Analytics: how far down the chapter this visit got, to show where readers stop
   var sectionHeadings = [];             // the chapter's h2 and h3, once the outline is built
   var audio = {};
+  var playNow = false;                   // asked for from the Admin page's play button
   var content = F.$('#chapter-content');
   var outline = F.$('#chapter-outline');
 
@@ -306,6 +307,7 @@
     makeOutline();
     updateProgress();
     applySearchContext();
+    showAudio();                        // again, now that the page is tall enough to bring the player to the middle
   }
 
   function applySearchContext() {
@@ -689,6 +691,19 @@
     document.head.appendChild(script);
   }
 
+  /* The Admin page's play button opens a chapter and leaves a note, and the audio starts here. The note is used once and only
+     while fresh, so a shared or saved link never starts anything by itself. */
+  function askedToPlay(id) {
+    var note = F.readJSON('field-listen', null);
+    if (!note || note.id !== id) return false;
+    try { window.localStorage.removeItem('field-listen'); } catch (error) { /* nothing to do */ }
+    return Date.now() - note.at < 60000;
+  }
+  function showAudio() {
+    var panel = F.$('#audio-panel');
+    if (playNow && panel && !panel.hidden) panel.scrollIntoView({ block: 'center', behavior: F.scrollBehavior() });
+  }
+
   /* Chapter audio lives in assets/js/audio.js (YouTube, policy-compliant). This only decides whether the
      chapter has audio and which chapter comes next. */
   function makeAudio() {
@@ -704,8 +719,10 @@
       book: book.title,
       title: chapter.title,
       url: url,
-      next: next ? { label: next.label, title: next.title, url: next.readUrl } : null
+      next: next ? { label: next.label, title: next.title, url: next.readUrl } : null,
+      playNow: playNow
     });
+    showAudio();
   }
 
   function jumpLinks() {
@@ -788,6 +805,7 @@
     showHero();
     setupNotes();
     jumpLinks();
+    playNow = askedToPlay(chapter.id);
     F.loadAudio().then(function (mapping) { audio = mapping || {}; makeAudio(); });
     F.rememberProgress(chapter.id, F.rememberProgress(chapter.id, null) || 0);
     loadChapterContent();
