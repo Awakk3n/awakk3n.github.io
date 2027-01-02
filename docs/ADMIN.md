@@ -14,17 +14,9 @@ Create a topic, edit its details, upload files (split at `#`, `##` or not at all
 Clicking **Admin** opens it as a layer over the current page: no reload, the address bar shows `admin.html`, and Esc, the close button or the browser's Back button return you. If audio has been played on that page, or Google Analytics is running on it, Admin loads as a separate page instead, so those scripts cannot reach the token box. Analytics runs for every visitor of the live site, so to get the layer there, open any page once with `?analytics=off`. Leaving Admin signs you out.
 
 ## Audiobooks
-Once signed in, the round headphones button (bottom right) opens a full-page view. Its ring is plain at rest, turns while something is made, and is whole when something needs you (red, with a dot) or every chapter is complete. There is no second sign-in. The view finds the automation by itself: among the private repositories your token reaches, the one with a `jobs.json`. Its name is not stored here.
+Once signed in, the round headphones button (bottom right) opens a full-page dashboard for the audiobook automation, which lives in a private repository and is documented there. There is no second sign-in: it finds that repository among the private ones your token reaches, and its name is not stored here. If the token does not reach it, the view shows nothing about any audiobook, only the steps to add it.
 
-If the token does not reach it, the view shows nothing about any audiobook, only the steps: open [your GitHub tokens](https://github.com/settings/personal-access-tokens), add the automation repository to the token you sign in with, set **Contents** and **Actions** to read and write, save, and press **Check again** (or type the repository's name). If GitHub will not let you change the token, make a new one the same way and sign in with it.
-
-It shows what is being made now, what needs you, and every chapter as **Complete**, **In Progress**, **Queued** or **To redo**, as a list of shelves or as tiles. Under the ring is a dot for each of the first three chapters in hand: filled while it is made, hollow while it waits. Pick one to see it on the ring. A long chapter also has one arc for each part inside the ring: filled once it is made, lit while it is in hand, plain until it is asked for. The older chapter NotebookLM is given next has a dashed outline on its shelf. Buttons are pictures; resting the pointer on one names it. A chapter's small card can:
-- **Play**: opens the chapter's page in a new tab, scrolls to the video and starts it. A browser may hold the sound until the player is tapped.
-- **Make next**, **Try again**, or **Open the video** when it is not on the site yet.
-
-Publishing from the Admin page starts the automation's search at once, so a new chapter does not wait. Opening the view starts a look only when one would achieve something and nothing has run in the last 15 minutes. **Make next**, **Try again** and refresh start one on request. Switching the automation's search workflow off on GitHub stops the view starting anything by itself. A run that GitHub has still not started after 15 minutes, with nothing else going on, is not waited for: the key button says so and refresh starts another. A dot on a top button means something is wrong there.
-
-The only things the view does to the automation are switching one of its two workflows on and starting it. It never sees the token: it asks GitHub through the Admin page. The browser remembers only list or tiles, and, for a minute, which chapter Play was pressed on.
+It never sees the token (it asks GitHub through the Admin page), and the only things it does there are switching a workflow on and starting it.
 
 ## Safety rules
 - The token stays in memory: never in storage, the URL, the page or a commit.

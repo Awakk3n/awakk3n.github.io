@@ -1,38 +1,8 @@
 # Changelog
 
-## 2027-01-02 — Opening the Audiobooks view
-
-- The top bar no longer disappears when the view opens on a page that is scrolled down.
-- The background no longer jumps: the particle field stays on the page while the view grows, then fades in inside it.
-
-## 2027-01-02 — Audiobooks view: long chapters
-
-- The ring shows one arc for each part of a long chapter, also while it waits in NotebookLM's queue, with every part in hand lit.
-- No older chapter is marked as next while a new upload has parts still to be asked for, as the automation now queues nothing older before them.
-
-## 2027-01-02 — Audiobooks view: what is in hand, and what comes next
-
-- Under the ring, a dot for each of the first three chapters in hand: filled while it is made, hollow while it waits.
-- The older chapter to be sent next is outlined on its shelf. The key no longer has a line for "Up next".
-- A chapter NotebookLM has scheduled but not started is no longer shown as being made: the ring says **In queue**.
-- The view follows the automation's rule of four places at NotebookLM, three of them for older chapters.
-
-## 2027-01-02 — Audiobooks button
-
-- The ring on the button no longer fills with the number of complete chapters, which looked like work in progress while nothing was running. At rest it is plain; a piece of it turns while something is made; it is whole, in red with a dot, when something needs you, and whole when every chapter is complete.
-
-## 2027-01-01 — Audiobooks view, first fixes
-- Behind the view, the particle field is now the quiet one the rest of the site has below its opening screen: very faint, with no taps. It no longer clutters the view.
-- A run that GitHub never starts no longer leaves the view saying it is working.
-- The ring is a little wider. Its stops, the label inside and everything under it are the same size and in the same place.
-- A chapter that finishes while the view is open now turns Completed on the shelves, and its book's count moves, without reopening.
-- Publishing now tells the audiobook automation at once, and older chapters follow one another without the five-hour wait.
-
-## 2027-01-01 — Audiobooks on the Admin page
-- A round headphones button, once signed in, opens a full-page view of the audiobook automation. It uses the Admin sign-in (the token also needs the automation's repository) and finds the automation by itself.
-- It shows what is being made, what needs you, and every chapter as Complete, In Progress, Queued or To redo, as shelves or tiles, and can start a look, make a chapter next and retry a stopped one.
-- Play on a chapter opens its page in a new tab, at the video, and starts it.
-- The site's particle field and pointer glow move into the view while it is open; there it behaves as on a page's opening screen, and answers taps anywhere.
+## 2027-01-01 and 02 — Audiobooks dashboard
+- A round headphones button on the Admin page, once signed in, opens a full-page dashboard for the private audiobook automation.
+- The particle field moves behind it while it is open; the top bar and the background stay still as it opens.
 
 ## 2026-12-29 — Behaviour events
 - Google Analytics now records time per chapter section, use of the page controls, the search boxes on the home, volume and reference pages, and errors. The privacy page says so.
